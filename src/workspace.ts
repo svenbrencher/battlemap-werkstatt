@@ -8,6 +8,7 @@ import { drawWalls, STYLES, WALLS } from "./render";
 import { openImport, openSet } from "./sheet";
 import { thumbnail } from "./start";
 import { saveMap } from "./store";
+import { setLive, syncSoon } from "./sync";
 import { terrain, TERRAINS, texture } from "./textures";
 import { LAYERS, type Door, type DoorKind, type Item, type Light, type LightKind, type MapDoc, type Paint, type TerrainId, type Wall, type WallStyle } from "./types";
 import { h, icon, segmented, toast } from "./ui";
@@ -43,7 +44,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const ed = new Editor(canvas, doc, set);
   ed.toast = toast;
   ed.onGrab = () => pickTool("select", true);
-  ed.onChange = () => { dirty = true; clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1200); };
+  ed.onChange = () => { dirty = true; syncSoon(); clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1200); };
   ed.onUI = refresh;
   let failed = false;
   async function save() {
@@ -54,6 +55,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   }
   const hide = () => { if (document.visibilityState === "hidden") void save(); };
   document.addEventListener("visibilitychange", hide);
+  setLive({ id: doc.id, save, doc: () => ed.doc, busy: () => ed.busy || document.activeElement === name, load: (d) => { ed.load(d); name.value = d.name; dirty = false; panelView(); } });
   dirty = true; saveTimer = window.setTimeout(save, 600);
   void navigator.storage?.persist?.();
 
@@ -198,5 +200,5 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
 
   pickTool("library");
   if (import.meta.env.DEV || new URLSearchParams(location.search).has("test")) (window as unknown as { ed: Editor }).ed = ed;
-  return () => { document.removeEventListener("visibilitychange", hide); clearTimeout(saveTimer); ed.destroy(); };
+  return () => { setLive(null); document.removeEventListener("visibilitychange", hide); clearTimeout(saveTimer); ed.destroy(); };
 }

@@ -20,7 +20,16 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 | Leertaste oder rechte Maustaste + Ziehen | verschieben |
 | ⌘Z, ⇧⌘Z, ⌘D, R, Entf | rückgängig, wiederholen, duplizieren, drehen, löschen |
 
-Karten liegen im Browser des jeweiligen Geräts. Zum Sichern und für den Gerätewechsel gibt es die Kartendatei (*Exportieren → Kartendatei sichern*).
+Karten liegen im Browser des jeweiligen Geräts. Andere Geräte bekommen sie über den Geräte-Sync oder als Kartendatei (*Exportieren → Kartendatei sichern*).
+
+## Geräte-Sync
+
+*Geräte-Sync einrichten* auf dem Startbildschirm verbindet das Gerät mit einem **privaten** GitHub-Repo, vorgeschlagen ist `battlemap-daten`. Nötig ist ein Fine-grained Token nur für dieses Repo mit „Contents: Read and write“. Der Schlüssel liegt im Browserspeicher des Geräts.
+
+- Wurde dieselbe Karte auf zwei Geräten geändert, bleibt eine Fassung als Kopie mit Datum erhalten.
+- Eine Änderung schlägt eine Löschung. Gelöschtes liegt im Repo unter `papierkorb`.
+- Fehlende Daten gelten nie als gelöscht: Nach geleertem Browserspeicher kommt alles zurück, sobald das Gerät wieder verbunden ist.
+- Favoriten werden nicht abgeglichen.
 
 ## Eigene Elemente
 
@@ -53,6 +62,8 @@ npm run build
 | `src/sheet.ts`, `src/prompts.ts` | Import-Dialog und Firefly-Prompt |
 | `src/assets.ts`, `src/store.ts` | eigene Elemente, Favoriten, Speicher |
 | `src/presets.ts` | Vorgaben und Beispielkarten |
+| `src/github.ts` | Abgleich mit dem Repo: Vergleich, Konflikte, GitHub-Aufrufe |
+| `src/sync.ts` | Geräte-Sync im Browser: Speicher, Auslöser, Dialog |
 | `src/rooms.ts` | findet den Raum um einen Punkt |
 | `src/lights.ts` | Lichtarten, Vorschau der Beleuchtung |
 | `src/foundry.ts`, `src/exporting.ts` | Szenendaten und Foundry-Paket |
@@ -63,4 +74,4 @@ npm run build
 1. **Editor**: steht.
 2. **Bibliothek**: steht. Sprite-Sheet-Import, eigene Sets, Favoriten, Kartenstile, Prompt-Vorlage.
 3. **Prompts**: optional direkte Bilderzeugung aus der App.
-4. **Ausbau**: Licht, Wandhöhe, Zäune und Möbel als Foundry-Tiles sind fertig. Offen: Regionalkarten, Geräte-Sync.
+4. **Ausbau**: Licht, Wandhöhe, Zäune und Möbel als Foundry-Tiles und der Geräte-Sync sind fertig. Offen: Regionalkarten.

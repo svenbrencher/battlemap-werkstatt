@@ -14,7 +14,7 @@ button:disabled { opacity: .38; cursor: default; }
 #map:focus-visible { outline: none; }
 button.main { background: var(--brass); color: var(--ink); font-weight: 700; }
 button.danger { background: var(--wax); color: #fff; font-weight: 700; }
-input[type=text], input[type=search], input[type=number], select { background: var(--ink); border: 1px solid var(--line); border-radius: 7px; min-height: 44px; padding: 0 12px; min-width: 0; }
+input[type=text], input[type=password], input[type=search], input[type=number], select { background: var(--ink); border: 1px solid var(--line); border-radius: 7px; min-height: 44px; padding: 0 12px; min-width: 0; }
 textarea { font: inherit; color: inherit; background: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 9px 12px; resize: vertical; width: 100%; }
 input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--brass); margin: 0; flex: none; }
 input[type=range] { accent-color: var(--brass); min-width: 0; }
@@ -145,3 +145,8 @@ ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; } code { background
 @media (max-width: 480px) { .names li { grid-template-columns: 70px minmax(0, 1fr) 36px; gap: 8px; } .names img { width: 70px; } .names .ico { width: 36px; } dialog { padding: 16px 14px 20px; } }
 @media (max-width: 400px) { .tools button { font-size: 13px; } }
 details summary { cursor: pointer; padding: 9px 0; color: var(--soft); } details[open] summary { color: inherit; font-weight: 700; } details > * + * { margin-top: 10px; }
+.start > header .row { margin: 0; }
+.sync::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 9px; background: var(--soft); }
+.sync[data-kind=ok]::before { background: #7fc48a; } .sync[data-kind=error]::before { background: #e8806a; } .sync[data-kind=off]::before { display: none; }
+.err { color: #f2a08e; font-weight: 700; } .err:empty { display: none; }
+dialog ol { margin: 0; padding-left: 22px; display: grid; gap: 8px; } dialog a { color: var(--brass); overflow-wrap: anywhere; }

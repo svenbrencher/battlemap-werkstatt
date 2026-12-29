@@ -24,11 +24,19 @@ async function tx<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequ
   return new Promise((ok, no) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error ?? r.error); });
 }
 export const listMaps = async () => (await tx<Saved[]>("readonly", (s) => s.getAll())).sort((a, b) => b.updated - a.updated);
+export const getMap = (id: string) => tx<Saved | undefined>("readonly", (s) => s.get(id));
+export const getAsset = (id: string) => tx<Asset | undefined>("readonly", (s) => s.get(id), "assets");
 export const saveMap = (m: Saved) => tx("readwrite", (s) => s.put(m));
-export const deleteMap = (id: string) => tx("readwrite", (s) => s.delete(id));
+
+/** Merkt sich ausdrücklich Gelöschtes für den Geräte-Sync. Fehlende Daten allein gelten nie als gelöscht. */
+export const GONE = "sync-weg";
+export function goneList(): string[] { try { return JSON.parse(localStorage.getItem(GONE) ?? "[]"); } catch { return []; } }
+function mark(path: string) { try { if (localStorage.getItem("sync")) localStorage.setItem(GONE, JSON.stringify([...new Set([...goneList(), path])])); } catch { /* privates Fenster */ } }
+
+export async function deleteMap(id: string, bySync = false) { await tx("readwrite", (s) => s.delete(id)); if (!bySync) mark(`karten/${id}.json`); }
 
 export const listAssets = () => tx<Asset[]>("readonly", (s) => s.getAll(), "assets");
-export const deleteAsset = (id: string) => tx("readwrite", (s) => s.delete(id), "assets");
+export async function deleteAsset(id: string, bySync = false) { await tx("readwrite", (s) => s.delete(id), "assets"); if (!bySync) mark(`elemente/${id}.json`); }
 /** Alle oder keines: ein halbes Set wäre schwer zu bemerken. */
 export async function putAssets(list: Asset[]) {
   if (list.length) await tx("readwrite", (s) => list.map((a) => s.put(a))[list.length - 1], "assets");

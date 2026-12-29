@@ -2,6 +2,7 @@ import { parseAssets, saveAssets } from "./assets";
 import { createMap, PRESETS, SIZES } from "./presets";
 import { renderMap } from "./render";
 import { deleteMap, listMaps, parseMap, saveMap, type Saved } from "./store";
+import { syncButton } from "./sync";
 import type { GridKind, MapDoc } from "./types";
 import { dialog, h, icon, toast } from "./ui";
 
@@ -72,6 +73,7 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
       } }, icon("trash"))))));
   }
   load();
+  const refresh = () => void load(), sync = syncButton(); addEventListener("sync-data", refresh);
 
   const pick = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async () => {
     const f = pick.files?.[0]; pick.value = ""; if (!f) return;
@@ -89,7 +91,7 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
   } });
 
   root.replaceChildren(h("main", { class: "start" },
-    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen"), pick),
+    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("div", { class: "row" }, sync.el, h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen")), pick),
     saved, h("section", null, h("h2", null, "Neue Karte"), h("div", { class: "bench" }, sheets, form))));
-  return () => { alive = false; };
+  return () => { alive = false; sync.stop(); removeEventListener("sync-data", refresh); };
 }

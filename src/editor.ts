@@ -111,6 +111,10 @@ export class Editor {
     const d = from.pop(); if (!d) return;
     to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid, style: this.doc.style, dark: this.doc.dark });
   }
+  /** Läuft gerade eine Geste? */
+  get busy() { return this.g.k !== "none" || !!this.live; }
+  /** Fassung von einem anderen Gerät übernehmen. Der alte Verlauf passt nicht mehr dazu. */
+  load(d: MapDoc) { this.past = []; this.future = []; this.sel = null; this.lastPlaced = null; this.dab = null; this.doc = d; this.chunks.clear(); this.onUI(); this.draw(); }
   undo() { this.step(this.past, this.future); }
   redo() { this.step(this.future, this.past); }
   get canUndo() { return this.past.length > 0; }
