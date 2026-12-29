@@ -60,5 +60,5 @@ describe("Sprite-Sheet", () => {
     const src = image(M, [[40, 40, 120, 120, [130, 75, 100]], [220, 40, 60, 60, [215, 125, 40]]]), bg = findBackdrop(src), cut = cutout(src, bg); expect(castOf(cut, bg)).toBeGreaterThan(8);
     uncast(cut, bg); const wood = (90 * W + 90) * 4, lute = (70 * W + 250) * 4; expect(cut.data[wood + 2]).toBeLessThan(90); expect(Math.abs(cut.data[lute] - 215)).toBeLessThan(12);
   });
-  it("beschreibt jedes Thema mit genau zwölf Objekten", () => { for (const t of THEMES) { expect(t.items).toHaveLength(12); expect(sheetPrompt(t.items)).toContain("zwölf einzelne"); } });
+  it("beschreibt jedes Thema mit genau neun Objekten", () => { for (const t of THEMES) { expect(t.items).toHaveLength(9); expect(sheetPrompt(t.items)).toContain("neun einzelne"); } });
 });

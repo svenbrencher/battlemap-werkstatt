@@ -10,12 +10,12 @@ import { deliver, dialog, h, icon, segmented, slug, toast } from "./ui";
 const MAX_AREA = 6_000_000, MAX_SPRITE = 640;
 
 const memo = { theme: THEMES[0].name, text: THEMES[0].items.join("\n") };
-try { Object.assign(memo, JSON.parse(localStorage.getItem("prompt") ?? "{}")); } catch { /* Vorgabe genügt */ }
-const remember = () => { try { localStorage.setItem("prompt", JSON.stringify(memo)); } catch { /* privates Fenster */ } };
+try { Object.assign(memo, JSON.parse(localStorage.getItem("prompt-2") ?? "{}")); } catch { /* Vorgabe genügt */ }
+const remember = () => { try { localStorage.setItem("prompt-2", JSON.stringify(memo)); } catch { /* privates Fenster */ } };
 const lines = () => memo.text.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 16);
 
 const KEYS: [RegExp, Category, number][] = [
-  [/amboss|feuer/, "Gegenstände", 1],
+  [/amboss|feuer|topf|kessel|fass|kette/, "Gegenstände", 1],
   [/zelt/, "Gegenstände", 3], [/boot|kahn/, "Gegenstände", 3], [/kran/, "Bauteile", 3], [/ritual|kreis aus/, "Bauteile", 3], [/sarkophag|sarg|altar/, "Bauteile", 2], [/säule|grabstein|statue|wegweiser|ofen/, "Bauteile", 1],
   [/baum(?!stumpf)|stamm/, "Natur", 3], [/fels|busch|stumpf|pflanze|pilz|farn/, "Natur", 1], [/teppich|fell/, "Möbel", 2], [/lang\w* .*tisch|theke|tafel/, "Möbel", 3], [/tisch|werkbank|bank|regal|bett/, "Möbel", 2], [/stuhl|hocker/, "Möbel", 0.75], [/schrank|thron/, "Möbel", 1],
   [/kiste|truhe|fass|sack|kessel|käfig|puppe|bottich|amboss|blasebalg|feuer|kiste|topf\b|haufen|schwein|ständer|stapel|rolle\b|netz/, "Gegenstände", 1], [/karren|wagen/, "Gegenstände", 2], [/leuchter|laterne|kugel|buch|bücher|urne|laute|mörser|schriftrolle|barren|schild|globus|rucksack|tau\b|anker|schwert/, "Gegenstände", 0.5],
@@ -58,7 +58,7 @@ export function openImport(done: (set: string) => void) {
 
   function stepSource() {
     const out = h("p", { class: "prompt" }), count = h("small", null);
-    const show = () => { const l = lines(); out.textContent = sheetPrompt(l.length ? l : THEMES[0].items); count.textContent = l.length > 12 ? `${l.length} Objekte. Ab 13 werden sie klein und ungenau.` : `${l.length} Objekte, höchstens 12 sind sinnvoll. Überlappen sie sich im Bild, nimm 9.`; };
+    const show = () => { const l = lines(); out.textContent = sheetPrompt(l.length ? l : THEMES[0].items); count.textContent = l.length > 9 ? `${l.length} Objekte. Ab 10 überlappen sie sich leichter.` : `${l.length} Objekte, höchstens 9 sind sinnvoll.`; };
     const area = h("textarea", { rows: 7, value: memo.text, "aria-label": "Objekte, eines pro Zeile", oninput: () => { memo.text = area.value; remember(); show(); } });
     show();
     body.replaceChildren(
@@ -67,11 +67,12 @@ export function openImport(done: (set: string) => void) {
           h("p", { class: "hint" }, "Ein Bild mit mehreren Objekten auf einfarbigem oder transparentem Grund. Die Werkstatt stellt sie frei und trennt sie."),
           h("button", { type: "button", class: "main big", onclick: () => file.click() }, "Bild wählen"),
           h("p", { class: "hint" }, "Am Mac geht auch Hineinziehen oder Einfügen mit ⌘V.")),
-        h("section", { class: "stack" }, h("h3", null, "Neues Set in Firefly erzeugen"),
+        h("section", { class: "stack" }, h("h3", null, "Neues Set erzeugen"),
           h("label", { class: "field" }, h("span", null, "Thema"), h("select", { onchange: (e: Event) => { const t = THEMES.find((x) => x.name === (e.target as HTMLSelectElement).value)!; memo.theme = t.name; memo.text = t.items.join("\n"); area.value = memo.text; remember(); show(); } }, THEMES.map((t) => h("option", { value: t.name, selected: t.name === memo.theme }, t.name)))),
           h("label", { class: "field" }, h("span", null, "Objekte, eines pro Zeile"), area, count),
           out,
-          h("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(out.textContent!); toast("Prompt kopiert. In Firefly Seitenverhältnis 1:1 einstellen."); } catch { getSelection()?.selectAllChildren(out); toast("Kopieren ist gesperrt. Der Prompt ist markiert, kopiere ihn von Hand."); } } }, "Prompt kopieren"))));
+          h("p", { class: "hint" }, "In Firefly das Modell Gemini (Nano Banana) wählen. Es trifft die Draufsicht am besten. Seitenverhältnis 1:1."),
+          h("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(out.textContent!); toast("Prompt kopiert."); } catch { getSelection()?.selectAllChildren(out); toast("Kopieren ist gesperrt. Der Prompt ist markiert, kopiere ihn von Hand."); } } }, "Prompt kopieren"))));
   }
 
   function stepCut(src: Pixels) {
