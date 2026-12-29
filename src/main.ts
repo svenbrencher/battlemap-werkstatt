@@ -13,7 +13,9 @@ let leave: () => void = () => {};
 const home = () => { leave(); leave = startScreen(root, open); scrollTo(0, 0); void syncNow(); };
 const open = (d: MapDoc) => { leave(); leave = workspace(root, d, home); };
 // Eigene Elemente zuerst, damit gespeicherte Karten vollständig erscheinen. Ohne Speicher geht es trotzdem weiter.
-void loadAssets().catch(() => {}).then(home);
+// Kartenschrift ebenso, denn Zeichenflächen laden Schriften nicht selbst nach.
+const fonts = ["500 20px 'Grenze Gotisch Variable'", "700 20px 'Alegreya Sans'"].map((f) => document.fonts.load(f));
+void Promise.allSettled([loadAssets(), ...fonts]).then(home);
 
 // Safari zoomt sonst die ganze Seite statt der Karte.
 document.addEventListener("gesturestart", (e) => e.preventDefault());

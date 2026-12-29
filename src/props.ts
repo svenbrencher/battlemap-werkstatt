@@ -1,9 +1,13 @@
 import { rng } from "./noise";
+import { REGION_PROPS } from "./regionprops";
 import type { Item } from "./types";
 
 type C = CanvasRenderingContext2D;
-export type Category = "Bauteile" | "Natur" | "Möbel" | "Gegenstände" | "Kreaturen";
+export type Category = "Bauteile" | "Natur" | "Möbel" | "Gegenstände" | "Kreaturen" | "Orte" | "Landschaft" | "Schrift";
 export const CATEGORIES: Category[] = ["Bauteile", "Natur", "Möbel", "Gegenstände", "Kreaturen"];
+
+/** Nur auf Regionalkarten. */
+export const REGION_CATEGORIES: Category[] = ["Orte", "Landschaft", "Kreaturen"];
 
 /** Ein Bibliothekselement. Gezeichnet wird in Feldern, Ursprung ist die Mitte. */
 export interface PropDef {
@@ -181,6 +185,8 @@ export const PROPS: PropDef[] = [
 ];
 // Grabhügel: gestauchter Erdhügel mit Stein
 PROPS.find((p) => p.id === "grave")!.draw = (c) => { c.save(); c.scale(0.5, 1); lump(c, 0, 0.16, 0.78, 4, 12, 0.12); c.restore(); ink(c, "#7a5b3e", 0.035); const g = rng(2), l: number[] = []; for (let i = 0; i < 9; i++) { const x = (g() - 0.5) * 0.4, y = (g() - 0.2) * 0.9; l.push(x, y, x + 0.1, y + 0.02); } line(c, l, 0.022, "#523a25"); box(c, -0.3, -0.92, 0.6, 0.24, 0.08); ink(c, S1, 0.04); line(c, [-0.17, -0.8, 0.17, -0.8], 0.02, S3); };
+
+PROPS.push(...REGION_PROPS);
 
 const byId = new Map(PROPS.map((p) => [p.id, p]));
 /** Eigene Elemente, geladen aus dem Browserspeicher. */

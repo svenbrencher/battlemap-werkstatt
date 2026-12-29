@@ -3,6 +3,7 @@ import { foundryScene, type TileSpec } from "./foundry";
 import { worldSize } from "./grid";
 import { MACRO } from "./macro";
 import { prop, sprite } from "./props";
+import { num, UNIT } from "./region";
 import { renderMap, renderProp } from "./render";
 import type { MapDoc } from "./types";
 import { deliver, dialog, h, segmented, slug, toast } from "./ui";
@@ -59,7 +60,7 @@ export function openExport(doc: MapDoc) {
       const r = result, path = [store.folder.trim().replace(/^\/+|\/+$/g, ""), file()].filter(Boolean).join("/"), scene = JSON.stringify(foundryScene(doc, r.ppc, path), null, 1);
       const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`, code = h("textarea", { rows: 5, readOnly: true, value: MACRO, "aria-label": "Makro", spellcheck: false });
       body.append(
-        h("p", null, `Fertig: Kartenbild mit ${Math.round(w * r.ppc)} × ${Math.round(hh * r.ppc)} Pixeln, ${count(r.tiles, "bewegliches Tile", "bewegliche Tiles")}, ${count((doc.lights ?? []).length, "Licht", "Lichter")}. Das Paket hat ${(r.pack.size / 1e6).toFixed(1).replace(".", ",")} MB.`),
+        h("p", null, `Fertig: Kartenbild mit ${Math.round(w * r.ppc)} × ${Math.round(hh * r.ppc)} Pixeln${doc.region ? `, ein Feld entspricht ${num(doc.region.per)} ${UNIT[doc.region.unit]}` : `, ${count(r.tiles, "bewegliches Tile", "bewegliche Tiles")}, ${count((doc.lights ?? []).length, "Licht", "Lichter")}`}. Das Paket hat ${(r.pack.size / 1e6).toFixed(1).replace(".", ",")} MB.`),
         h("div", { class: "row" }, h("button", { type: "button", class: "main", onclick: () => deliver(r.pack, `${slug(doc.name)}.foundry.json`) }, "Foundry-Paket sichern"), h("button", { type: "button", onclick: () => deliver(r.img, file()) }, "Nur Bild sichern")),
         h("h3", null, "Karte in Foundry einlesen"),
         h("p", null, "Klicke in Foundry auf das Makro „Battlemap einlesen“ und wähle das Paket. Es lädt alle Bilder hoch und legt eine neue Szene an."),
@@ -79,9 +80,9 @@ export function openExport(doc: MapDoc) {
         h("small", null, `${Math.round(w * ppc)} × ${Math.round(hh * ppc)} Pixel`, store.ppc > max ? `, für dieses Gerät auf ${max} Pixel pro Feld begrenzt` : "")),
       h("div", { class: "field" }, h("span", null, "Bildformat"), segmented("Bildformat", [["jpeg", "JPG, kleine Datei"], ["png", "PNG, verlustfrei"]], store.format, (v) => { store.format = v; change(); })),
       check("grid", "Raster einzeichnen", "Für Foundry nicht nötig, dort liegt das Raster darüber."),
-      h("div", { class: "field" }, h("span", null, "Möbel und Gegenstände"), segmented("Möbel und Gegenstände", [["tiles", "Bewegliche Tiles"], ["image", "Ins Bild"], ["none", "Weglassen"]], store.objects, (v) => { store.objects = v; change(); }),
+      doc.region && !doc.items.some((i) => i.layer === "objects") ? "" : h("div", { class: "field" }, h("span", null, "Möbel und Gegenstände"), segmented("Möbel und Gegenstände", [["tiles", "Bewegliche Tiles"], ["image", "Ins Bild"], ["none", "Weglassen"]], store.objects, (v) => { store.objects = v; change(); }),
         h("small", null, store.objects === "tiles" ? "In Foundry einzeln verschiebbar, für die Spielleitung." : store.objects === "image" ? "Sie werden fester Teil des Kartenbilds." : "Sie fehlen in Foundry ganz.")),
-      check("creatures", "Kreaturen einzeichnen", "In Foundry nimmst Du dafür besser Tokens."),
+      check("creatures", doc.region ? "Reisegruppe und Figuren einzeichnen" : "Kreaturen einzeichnen", "In Foundry nimmst Du dafür besser Tokens."),
       h("label", { class: "field" }, h("span", null, "Bildordner in Foundry"), h("input", { type: "text", value: store.folder, autocapitalize: "off", spellcheck: false, onchange: (e: Event) => { store.folder = (e.target as HTMLInputElement).value; try { localStorage.setItem("export", JSON.stringify(store)); } catch { /* privates Fenster */ } } }), h("small", null, "Relativ zum Datenordner „Data“")),
       ...(doc.doors.some((x) => x.kind === "secret") ? [h("p", { class: "hint" }, "Geheimtüren erscheinen im Bild als normale Wand.")] : []),
       h("div", { class: "row" }, go, h("button", { type: "button", onclick: () => deliver(new Blob([bundle(doc)], { type: "application/json" }), `${slug(doc.name)}.battlemap.json`) }, "Kartendatei sichern")),

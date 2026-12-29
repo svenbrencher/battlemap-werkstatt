@@ -12,7 +12,10 @@ export interface Terrain {
   /** Vertiefte Flächen bekommen einen Schatten nach innen. */
   sunk?: string;
   paint: (c: CanvasRenderingContext2D) => void;
+  /** Symbole, die auf Regionalkarten von selbst in der Fläche wachsen. */
+  glyph?: Glyph;
 }
+export type Glyph = "tree" | "fir" | "peak" | "hill" | "dune" | "reed" | "dead" | "tuft";
 
 type C = CanvasRenderingContext2D;
 type RGB = [number, number, number];
@@ -168,7 +171,26 @@ export const TERRAINS: Terrain[] = [
   } },
 ];
 
-export const terrain = (id: TerrainId): Terrain => TERRAINS.find((t) => t.id === id)!;
+/** Gelände der Regionalkarten: ruhige, papierne Farben, denn Schrift und Symbole liegen darüber. */
+const field = (id: TerrainId, name: string, a: string, b: string, seed: number, glyph?: Glyph, more?: (c: C) => void): Terrain => ({ id, name, edge: "#33434a", edgeW: 0, rough: true, glyph, paint: (c) => {
+  wash(c, a, b, 4, 9, seed); scatter(c, 90, seed + 60, 20, (r) => { c.rotate(r() * 3); c.strokeStyle = r() < 0.5 ? "rgba(255,250,225,.13)" : "rgba(70,55,30,.09)"; c.lineWidth = 1.4; c.beginPath(); c.moveTo(-9 - r() * 8, 0); c.quadraticCurveTo(0, r() * 6 - 3, 9 + r() * 8, 0); c.stroke(); }); more?.(c);
+} });
+export const REGION_TERRAINS: Terrain[] = [
+  field("sea", "Meer", "#548891", "#6a9da2", 101, undefined, (c) => scatter(c, 26, 7, 40, (r) => { c.strokeStyle = "rgba(225,240,232,.24)"; c.lineWidth = 2; c.lineCap = "round"; const w = 9 + r() * 9; c.beginPath(); c.moveTo(-w, 0); c.quadraticCurveTo(-w / 2, -5, 0, 0); c.quadraticCurveTo(w / 2, 5, w, 0); c.stroke(); })),
+  field("plain", "Grasland", "#aebb7e", "#c3c98f", 102, "tuft"),
+  field("steppe", "Steppe", "#cdb878", "#dcca90", 103, "tuft"),
+  field("wood", "Laubwald", "#8fa366", "#a2b075", 104, "tree"),
+  field("taiga", "Nadelwald", "#7f9873", "#92a881", 105, "fir"),
+  field("hills", "Hügelland", "#b6b47a", "#c6c08a", 106, "hill"),
+  field("mount", "Gebirge", "#ab9f86", "#beb298", 107, "peak"),
+  field("marsh", "Moor", "#8d9c77", "#a0a97f", 108, "reed"),
+  field("desert", "Wüste", "#dcc083", "#e9d39d", 109, "dune"),
+  field("tundra", "Eis und Schnee", "#d6dedc", "#eceee6", 110),
+  field("waste", "Ödland", "#8c7768", "#a08a78", 111, "dead"),
+];
+const ALL = [...TERRAINS, ...REGION_TERRAINS];
+export const isTerrain = (id: unknown): id is TerrainId => ALL.some((t) => t.id === id);
+export const terrain = (id: TerrainId): Terrain => ALL.find((t) => t.id === id)!;
 
 const cache = new Map<string, HTMLCanvasElement>();
 export function texture(id: TerrainId, size: 512 | 256 | 128 = 512): HTMLCanvasElement {

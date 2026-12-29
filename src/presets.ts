@@ -1,6 +1,7 @@
 import { gridFor, worldSize } from "./grid";
 import { prop, type Category } from "./props";
-import { uid, type DoorKind, type GridKind, type MapDoc, type Paint, type Pt, type TerrainId, type Wall, type WallStyle } from "./types";
+import { smooth } from "./region";
+import { uid, type DoorKind, type GridKind, type MapDoc, type Paint, type Pt, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { nearestOnWalls } from "./walls";
 
 /** Hilfen, um die Beispielgrundrisse kompakt zu beschreiben. Entwurfsfläche: 24 × 16 Felder. */
@@ -9,27 +10,18 @@ class Plan {
   private at = (x: number, y: number): Pt => [x + this.ox, y + this.oy];
   floor(t: Paint, x: number, y: number, w: number, h: number) { this.doc.ground.push({ k: "poly", t, pts: [this.at(x, y), this.at(x + w, y), this.at(x + w, y + h), this.at(x, y + h)] }); return this; }
   area(t: Paint, ...p: Pt[]) { this.doc.ground.push({ k: "poly", t, pts: p.map((q) => this.at(...q)) }); return this; }
-  brush(t: Paint, w: number, ...p: Pt[]) { this.doc.ground.push({ k: "stroke", t, w, pts: curve(p).map((q) => this.at(...q)) }); return this; }
+  brush(t: Paint, w: number, ...p: Pt[]) { this.doc.ground.push({ k: "stroke", t, w, pts: smooth(p).map((q) => this.at(...q)) }); return this; }
   wall(style: WallStyle, closed: boolean, ...p: Pt[]) { const w: Wall = { id: uid(), style, closed, pts: p.map((q) => this.at(...q)) }; this.doc.walls.push(w); return this; }
   room(t: Paint, style: WallStyle, x: number, y: number, w: number, h: number) { return this.floor(t, x, y, w, h).wall(style, true, [x, y], [x + w, y], [x + w, y + h], [x, y + h]); }
   door(x: number, y: number, kind: DoorKind = "door", len = 1) { const n = nearestOnWalls(this.doc.walls, this.at(x, y)); if (n) this.doc.doors.push({ id: uid(), wall: n.wall.id, seg: n.seg, pos: n.pos, len, kind, open: false }); return this; }
+  way(kind: RouteKind, ...p: Pt[]) { (this.doc.routes ??= []).push({ id: uid(), kind, pts: p.map((q) => this.at(...q)), ...(kind === "river" ? { w: 2 } : {}) }); return this; }
+  /** Ort mit Namen oder, bei „t-…“, reine Schrift. */
+  name(def: string, label: string, x: number, y: number, s = 1, deg = 0) { this.put(def, x, y, deg, s); this.doc.items[this.doc.items.length - 1].label = label; return this; }
   put(def: string, x: number, y: number, deg = 0, s = 1) { const d = prop(def)!, [X, Y] = this.at(x, y); this.doc.items.push({ id: uid(), def, layer: d.layer, x: X, y: Y, s, rot: (deg * Math.PI) / 180, flip: false }); return this; }
 }
-/** Weiche Kurve durch die Punkte (Catmull-Rom). */
-function curve(p: Pt[]): Pt[] {
-  if (p.length < 3) return p;
-  const out: Pt[] = [];
-  for (let i = 0; i + 1 < p.length; i++) {
-    const a = p[i - 1] ?? p[i], b = p[i], c = p[i + 1], d = p[i + 2] ?? c;
-    for (let k = 0; k < 8; k++) { const t = k / 8, f = (n: 0 | 1) => 0.5 * (2 * b[n] + (c[n] - a[n]) * t + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * t * t + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * t * t * t); out.push([f(0), f(1)]); }
-  }
-  out.push(p[p.length - 1]);
-  return out;
-}
-
 export interface Preset {
   id: string; name: string; text: string;
-  base: TerrainId; paint: TerrainId; wall: WallStyle; floor: TerrainId; cat: Category;
+  base: TerrainId; paint: TerrainId; wall: WallStyle; floor: TerrainId; cat: Category; region?: boolean;
   build: (p: Plan) => void;
 }
 
@@ -80,6 +72,25 @@ export const PRESETS: Preset[] = [
     .put("tree-oak", 2, 4).put("tree-fir", 2.4, 8).put("tree-autumn", 21.6, 5).put("tree-fir", 20.4, 1.6).put("tree-birch", 4, 1.2).put("tree-oak", 21.8, 14.8, 90).put("bush", 19, 8.6).put("bush", 4.4, 10.4).put("rock-l", 5.6, 15, 0).put("rock-s", 22.6, 8.6).put("stump", 19.4, 4)
     .put("palisade", 9, 0.9).put("palisade", 11, 0.9).put("palisade", 13, 0.9)
     .put("k-bandit", 12.8, 4.4).put("k-bandit", 9.8, 6.4).put("k-goblin", 13.4, 6.8).put("k-hero", 14.4, 13) },
+  { id: "isles", name: "Küstenreich", text: "Inseln, Häfen, Seewege", region: true, base: "sea", paint: "plain", floor: "plain", wall: "stone", cat: "Orte", build: (p) => p
+    .brush("plain", 7, [4.5, 5], [9, 4], [14, 5.4], [16, 8]).brush("plain", 5.5, [6, 8], [10.5, 9.6], [14.6, 11.4]).brush("plain", 3, [15.6, 5], [19, 3.4]).brush("steppe", 3.4, [12.6, 12], [15.6, 11.4]).brush("plain", 2.6, [20.6, 11.6], [21.4, 13.4]).brush("plain", 1.5, [19.4, 8.2], [19.8, 8.4]).brush("plain", 1.7, [3.4, 13.2], [4.6, 13.6])
+    .brush("mount", 2.5, [6, 3.9], [9, 4.1], [11.4, 5.2]).brush("hills", 1.5, [12.4, 6.6], [13.4, 7.2]).brush("wood", 2.5, [5, 7.6], [7, 8.7]).brush("wood", 1.7, [15.8, 6.4], [17, 5.4]).brush("taiga", 1.5, [3.4, 4.4], [3.8, 6]).brush("hills", 1.2, [20.8, 12.6], [21, 13]).brush("marsh", 1.4, [10.6, 11.4], [11.4, 11.6])
+    .way("river", [9.2, 5.6], [9.4, 7.2], [10.4, 8.6], [10.2, 10.4], [10.6, 13.2]).way("river", [12, 6.2], [11.8, 7.6], [10.4, 8.7])
+    .way("road", [14.8, 12.7], [12.8, 10.6], [11, 8.9], [12.8, 8.4], [15.2, 8.2], [18.4, 3.6]).way("trail", [11, 8.9], [8.6, 7.4], [6, 6.2]).way("sail", [15.8, 13.9], [17.6, 14.2], [19.4, 13])
+    .name("r-city", "Salzhafen", 14.8, 12.8).name("r-town", "Königsfurt", 11.2, 8.8).name("r-harbor", "Nordkap", 18.6, 3.6).name("r-castle", "Falkenwacht", 15.4, 8.1).name("r-tower", "Nebelturm", 5.8, 5.9).name("r-village", "Eichenrode", 7.6, 10.2).name("r-ruin", "Alt-Vardun", 21, 11.8).put("r-ship", 18.4, 15).put("r-serpent", 2.2, 10.6).put("r-compass", 22, 7.4)
+    .name("t-title", "Die Küste der Nebel", 12, 0.9, 0.9).name("t-land", "Donnerzinnen", 9.4, 2.4, 0.9, 3).name("t-land", "Wolfswald", 4.6, 9.4, 0.8, -8).name("t-water", "Perlenmeer", 9.6, 15.1, 1.3).name("t-water", "Krakensund", 18.2, 10.4, 1, -14) },
+  { id: "realm", name: "Binnenreich", text: "Königreich, Handelswege, Grenzen", region: true, base: "plain", paint: "wood", floor: "plain", wall: "stone", cat: "Orte", build: (p) => p
+    .brush("mount", 3, [-16, 0], [-4, -1], [3, 1.4], [8, 0.8], [13, -2], [20, -8]).brush("hills", 2, [2, 4.4], [6, 3.8], [9.6, 3.2]).brush("wood", 4, [-12, 13], [-2, 12], [3, 12.4], [6, 14.4], [8, 20]).brush("wood", 2.6, [16.8, 6.4], [20, 5.4], [23, 6.4], [34, 5]).brush("steppe", 5, [17, 15], [23, 13], [36, 12]).brush("marsh", 1.8, [12.4, 10.4], [14.4, 11.2]).brush("sea", 2.4, [10.4, 7.2], [12.2, 7.4]).brush("taiga", 2.4, [14.6, 1.8], [18, 0.4], [26, -3])
+    .way("river", [5.4, 2.6], [6.6, 5], [8.8, 6.6], [10.4, 7.1]).way("river", [12.4, 7.8], [13.2, 10], [13, 13], [14.6, 16.6], [14, 28])
+    .way("road", [-12, 8.4], [-2, 8], [4, 8.4], [8, 9.2], [12.6, 9.2], [17, 9], [22, 10], [36, 9]).way("road", [8, 9.2], [9.4, 12.6], [11, 15], [11.4, 28]).way("trail", [4, 8.4], [4.2, 5.4], [3.4, 3]).way("trail", [17, 9], [18.4, 6], [19.4, 3.6]).way("border", [18.6, -10], [16.2, 2.6], [15.6, 6.2], [15.4, 12], [17, 16], [16, 28])
+    .name("r-city", "Lindenburg", 8.4, 9.2).name("r-town", "Steinfurt", 17.6, 9).name("r-village", "Ebergrund", 3.6, 8.3).name("r-cave", "Eisenstollen", 3.4, 2.9).name("r-castle", "Rabentor", 12.6, 4.4).name("r-village", "Windrode", 10.4, 13.6).name("r-tower", "Mondwarte", 19.6, 3.3).name("r-battle", "Königsfall", 20.6, 11.4).name("r-stones", "Flüstersteine", 4.8, 11.6).put("r-compass", 22, 14.4, 0, 0.8)
+    .name("t-realm", "Brenmark", 5.4, 6.4, 0.95).name("t-realm", "Valgard", 20.4, 8, 0.8, -4).name("t-land", "Grauzinnen", 8.2, 1.7, 0.95, -3).name("t-land", "Schattenforst", 2.8, 13.7, 0.85, 6).name("t-water", "Silbersee", 11.4, 8.3, 0.75) },
+  { id: "north", name: "Nordland", text: "Fjorde, Eis, weites Land", region: true, base: "sea", paint: "taiga", floor: "tundra", wall: "stone", cat: "Orte", build: (p) => p
+    .brush("tundra", 12, [-20, -1], [-4, 0], [6, 1], [14, 0], [24, 1], [44, 0]).brush("taiga", 6, [-20, 5], [-3, 6], [4, 6.6], [9, 5]).brush("taiga", 5, [16, 5], [20, 7], [28, 8], [44, 7]).brush("plain", 3, [3, 9.6], [6.6, 9]).brush("waste", 3, [19, 10], [22.4, 11.4]).brush("tundra", 2, [11.4, 11.4], [12.8, 12.2]).brush("sea", 1.2, [11.8, 9], [11.4, 6], [12.6, 3.6], [12, 2]).brush("sea", 0.9, [6.4, 13], [7.6, 9.6], [7.4, 7])
+    .brush("mount", 2.5, [-14, 1.6], [-2, 2.4], [4, 2.8], [8.6, 2]).brush("mount", 2.6, [15.4, 2.6], [19, 3.4], [23, 3], [36, 3.4])
+    .way("river", [4.6, 4], [5.8, 5.8], [7.2, 7.2]).way("trail", [4, 9.4], [6, 6.6], [9, 6], [10.5, 6.6]).way("trail", [14.6, 6], [17.4, 6.6], [20.6, 10.6]).way("sail", [11.6, 7.2], [11.6, 9], [9.6, 11], [8.4, 13], [5.4, 12.2], [4.2, 10.9])
+    .name("r-harbor", "Frosthafen", 10.5, 6.6).name("r-village", "Robbenwacht", 4, 9.4).name("r-camp", "Winterlager", 15, 5.8).name("r-volcano", "Aschenschlund", 21, 10.6).name("r-light", "Sturmlicht", 12.2, 11.6).name("r-stones", "Riesenkreis", 17.8, 1).put("r-ship", 8.4, 11.4).put("r-serpent", 16.4, 13.4).put("r-compass", 2.6, 14, 0, 0.8)
+    .name("t-land", "Eiszähne", 5.4, 1.2, 1).name("t-land", "Wintertannen", 21, 6.2, 0.8, 6).name("t-water", "Gischtmeer", 16, 15, 1.4) },
 ];
 
 export const SIZES = [
@@ -92,6 +103,7 @@ export function createMap(preset: Preset, kind: GridKind, w: number, h: number, 
   const now = Date.now(), grid = gridFor(kind, w, h);
   const on = () => ({ visible: true, locked: false });
   const doc: MapDoc = { version: 1, id: uid(), name: preset.name, preset: preset.id, created: now, updated: now, grid, base: preset.base, ground: [], walls: [], doors: [], items: [], layers: { ground: on(), static: on(), objects: on(), creatures: on() } };
+  if (preset.region) Object.assign(doc, { region: { per: 10, unit: "km", bar: true }, routes: [] });
   if (filled) {
     const s = worldSize(grid);
     // Auf ganze Felder gerundet, damit der Grundriss im Raster sitzt

@@ -1,6 +1,8 @@
 import { cellPoly, gridPath, worldSize } from "./grid";
 import { noise } from "./noise";
+import { grab, release } from "./pool";
 import { prop, sprite } from "./props";
+import { drawRoute, drawScaleBar, drawText, isText, itemSize, REACH, regionPath, renderRegion, routeBox } from "./region";
 import { area } from "./rooms";
 import { pattern, TERRAINS, terrain } from "./textures";
 import type { Door, GroundOp, Item, MapDoc, MapStyle, Paint, Pt, TerrainId, Wall, WallStyle } from "./types";
@@ -50,8 +52,12 @@ export function opPath(op: GroundOp, grid: MapDoc["grid"]): { path: Path2D; stro
 }
 
 const pathCache = new WeakMap<GroundOp, { path: Path2D; stroke: number; box: Box }>();
-export function cachedOp(op: GroundOp, grid: MapDoc["grid"]) {
+export function cachedOp(op: GroundOp, { grid, region }: MapDoc) {
   let c = pathCache.get(op);
+  if (!c && region) {
+    const b = op.k === "cells" ? op.cells.flatMap(([x, y]) => cellPoly(grid.kind, x, y)) : op.pts, r = REACH + (op.k === "stroke" ? op.w / 2 : 0), x = b.map((q) => q[0]), y = b.map((q) => q[1]);
+    pathCache.set(op, (c = { path: regionPath(op, grid), stroke: 0, box: [Math.min(...x) - r, Math.min(...y) - r, Math.max(...x) + r, Math.max(...y) + r] }));
+  }
   if (!c) {
     c = { ...opPath(op, grid), box: opBox(op) };
     if (op.k === "cells" && op.cells.length) {
@@ -66,17 +72,11 @@ export function drawOp(c: C, o: { path: Path2D; stroke: number }) {
   if (o.stroke) { c.lineWidth = o.stroke; c.lineCap = c.lineJoin = "round"; c.stroke(o.path); } else c.fill(o.path);
 }
 
-const pool: HTMLCanvasElement[] = [];
-function grab(size: number): HTMLCanvasElement {
-  const c = pool.pop() ?? document.createElement("canvas");
-  if (c.width !== size || c.height !== size) c.width = c.height = size;
-  else { const x = c.getContext("2d")!; x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = "source-over"; x.globalAlpha = 1; x.shadowColor = "transparent"; x.clearRect(0, 0, size, size); }
-  return c;
-}
 const MARGIN = 0.5;
 
 /** Rendert einen quadratischen Ausschnitt (n Felder) des Untergrunds in out. */
 export function renderGround(doc: MapDoc, x0: number, y0: number, n: number, ppc: number, out: HTMLCanvasElement) {
+  if (doc.region) { renderRegion(doc, x0, y0, n, ppc, out, (op) => cachedOp(op, doc)); return; }
   const size = Math.round((n + MARGIN * 2) * ppc), m = Math.round(MARGIN * ppc);
   out.width = out.height = Math.round(n * ppc);
   const o = out.getContext("2d")!;
@@ -84,7 +84,7 @@ export function renderGround(doc: MapDoc, x0: number, y0: number, n: number, ppc
   const world = (c: C, dx = 0, dy = 0) => c.setTransform(ppc, 0, 0, ppc, (MARGIN - x0) * ppc + dx, (MARGIN - y0) * ppc + dy);
   const masks = new Map<TerrainId, HTMLCanvasElement>();
   for (const op of doc.ground) {
-    const p = cachedOp(op, doc.grid);
+    const p = cachedOp(op, doc);
     if (!hits(p.box, view)) continue;
     const t: TerrainId = op.t === "erase" ? doc.base : op.t;
     if (t !== doc.base && !masks.has(t)) masks.set(t, grab(size));
@@ -117,16 +117,19 @@ export function renderGround(doc: MapDoc, x0: number, y0: number, n: number, ppc
       mc.drawImage(tmp, 0, 0); mc.shadowColor = "transparent"; mc.shadowBlur = mc.shadowOffsetX = mc.shadowOffsetY = 0;
     } else { mc.globalCompositeOperation = "source-in"; paint(mc, T.id); }
     o.drawImage(mask, -m, -m);
-    pool.push(tmp);
+    release(tmp);
   }
-  for (const cv of masks.values()) pool.push(cv);
-  if (pool.length > 10) pool.length = 10;
+  release(...masks.values());
 }
 
 /** Vorschau eines noch laufenden Pinselstrichs direkt in Weltkoordinaten. */
 export function previewOp(c: C, op: GroundOp, doc: MapDoc, ppc: number) {
   const t: Paint = op.t === "erase" ? doc.base : op.t;
   c.fillStyle = c.strokeStyle = pattern(c, t, ppc);
+  if (doc.region && op.k !== "poly") {
+    // Während des Malens ohne natürliche Ränder, sonst käme das Zeichnen dem Stift nicht hinterher
+    if (op.k === "stroke") { const p = new Path2D(); op.pts.forEach((v, i) => (i ? p.lineTo(...v) : p.moveTo(...v))); if (op.pts.length === 1) p.lineTo(op.pts[0][0] + 0.001, op.pts[0][1]); drawOp(c, { path: p, stroke: op.w }); return; }
+  }
   drawOp(c, opPath(op, doc.grid));
 }
 
@@ -294,6 +297,7 @@ function drawDoor(c: C, d: Door, p: DoorPose, ww: number, opt: WallView) {
 /* ---------- Elemente ---------- */
 
 export function drawItem(c: C, it: Item, ppc: number, label = true) {
+  if (isText(it)) { drawText(c, it); return; }
   const d = prop(it.def);
   if (!d) return;
   const s = sprite(d, ppc * it.s), put = (img: HTMLCanvasElement, dx: number, dy: number) => {
@@ -302,8 +306,8 @@ export function drawItem(c: C, it: Item, ppc: number, label = true) {
   if (s.shadow) { c.globalAlpha = 0.3; put(s.shadow, d.tall * 0.8 * it.s, d.tall * it.s); c.globalAlpha = 1; }
   put(s.img, 0, 0);
   if (label && it.label) {
-    const y = it.y + (d.h / 2) * it.s + 0.14;
-    c.font = "700 0.27px 'Alegreya Sans', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+    const place = d.cat === "Orte" || d.cat === "Landschaft", y = it.y + (d.h / 2) * it.s + (place ? 0.2 : 0.14);
+    c.font = `700 ${place ? 0.4 : 0.27}px 'Alegreya Sans', sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
     c.lineJoin = "round"; c.strokeStyle = "rgba(244,239,222,.94)"; c.lineWidth = 0.1; c.strokeText(it.label, it.x, y); c.fillStyle = "#241c18"; c.fillText(it.label, it.x, y);
   }
 }
@@ -332,8 +336,14 @@ export function drawScene(c: C, doc: MapDoc, o: SceneOptions, view: Box, ppc: nu
     c.lineCap = "butt"; c.strokeStyle = "rgba(250,246,230,.16)"; c.lineWidth = Math.max(0.045, 2.4 / ppc); c.stroke(g);
     c.strokeStyle = "rgba(18,14,20,.42)"; c.lineWidth = Math.max(0.018, 1 / ppc); c.stroke(g);
   }
-  const seen = (i: Item) => { const d = prop(i.def); if (!d) return false; const r = Math.hypot(d.w, d.h) * i.s * 0.6 + 0.4; return hits([i.x - r, i.y - r, i.x + r, i.y + r], view); };
-  if (o.static) { drawWalls(c, doc.walls, doc.doors, { secret: o.secret }); for (const i of doc.items) if (i.layer === "static" && seen(i)) drawItem(c, i, ppc); }
+  const seen = (i: Item) => { const d = itemSize(i), r = Math.hypot(Math.max(d.w, (i.label?.length ?? 0) * 0.2), d.h) * i.s * 0.6 + 0.6; return hits([i.x - r, i.y - r, i.x + r, i.y + r], view); };
+  if (o.static) {
+    // Straßen über Pfaden, Grenzen zuoberst. Flüsse gehören zum Gelände.
+    for (const k of ["sail", "trail", "road", "border"]) for (const r of doc.routes ?? []) if (r.kind === k && hits(routeBox(r), view)) drawRoute(c, r);
+    drawWalls(c, doc.walls, doc.doors, { secret: o.secret }); for (const i of doc.items) if (i.layer === "static" && !isText(i) && seen(i)) drawItem(c, i, ppc);
+    for (const i of doc.items) if (isText(i) && seen(i)) drawItem(c, i, ppc);
+    if (doc.region?.bar) drawScaleBar(c, doc);
+  }
   if (o.objects) for (const i of doc.items) if (i.layer === "objects" && seen(i)) drawItem(c, i, ppc);
   // Kreaturen bleiben ungefärbt, damit sie in jedem Stil gut zu erkennen sind
   const { w, h } = worldSize(doc.grid); applyStyle(c, doc.style, w, h);

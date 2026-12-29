@@ -73,8 +73,9 @@ export function foundryScene(doc: MapDoc, ppc: number, imagePath: string, tiles:
     width: Math.round(w * ppc), height: Math.round(h * ppc),
     // Ohne Rand entsprechen Szenenkoordinaten genau den Bildpixeln.
     padding: 0,
-    grid: { type: GRID_TYPE[doc.grid.kind], size: Math.round(ppc), style: "solidLines", thickness: 1, color: "#000000", alpha: 0.25, distance: FT, units: "ft" },
-    tokenVision: true,
+    grid: { type: GRID_TYPE[doc.grid.kind], size: Math.round(ppc), style: "solidLines", thickness: 1, color: "#000000", alpha: 0.25, ...(doc.region ? { distance: doc.region.per, units: doc.region.unit } : { distance: FT, units: "ft" }) },
+    // Auf Regionalkarten sollen alle die ganze Karte sehen, auch ohne Figur
+    tokenVision: !doc.region,
     initialLevel: DEFAULT_LEVEL,
     levels: [{ _id: DEFAULT_LEVEL, name: "Ebene 1", elevation: { bottom: 0, top: 20 }, background: { src: imagePath, color: "#1b2328" } }],
     walls: foundryWalls(doc.walls, doc.doors, ppc),

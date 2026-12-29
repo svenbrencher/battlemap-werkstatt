@@ -22,6 +22,18 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 
 Karten liegen im Browser des jeweiligen Geräts. Andere Geräte bekommen sie über den Geräte-Sync oder als Kartendatei (*Exportieren → Kartendatei sichern*).
 
+## Regionalkarten
+
+Die Vorlagen Küstenreich, Binnenreich und Nordland legen Karten mit eigenen Werkzeugen an:
+
+- **Gelände:** Beim Malen entstehen Küstenlinien, Bäume, Hügel und Berge von selbst. Sie weichen Wegen, Orten und Schrift aus.
+- **Wege:** Flüsse, Straßen, Pfade, Grenzen und Seewege. Flüsse zeichnest Du von der Quelle zur Mündung. An Orten rasten die Enden ein.
+- **Orte:** Symbole von Dorf bis Steinkreis. Den Namen trägst Du in der Leiste am ausgewählten Ort ein.
+- **Namen:** freie Schrift für Titel, Reiche, Landschaften und Gewässer, auf Wunsch gewürfelt.
+- **Messen:** Strecke und Reisezeit zu Fuß. Den Maßstab stellst Du unter Ebenen ein.
+
+In Foundry übernimmt die Szene den Maßstab. Symbole und Schrift sind Teil des Bildes, und die Sicht der Tokens ist ausgeschaltet.
+
 ## Geräte-Sync
 
 *Geräte-Sync einrichten* auf dem Startbildschirm verbindet das Gerät mit einem **privaten** GitHub-Repo, vorgeschlagen ist `battlemap-daten`. Nötig ist ein Fine-grained Token nur für dieses Repo mit „Contents: Read and write“. Der Schlüssel liegt im Browserspeicher des Geräts.
@@ -64,6 +76,7 @@ npm run build
 | `src/presets.ts` | Vorgaben und Beispielkarten |
 | `src/github.ts` | Abgleich mit dem Repo: Vergleich, Konflikte, GitHub-Aufrufe |
 | `src/sync.ts` | Geräte-Sync im Browser: Speicher, Auslöser, Dialog |
+| `src/region.ts`, `src/regionprops.ts` | Regionalkarten: Gelände, Wege, Schrift, Maßstab, Symbole |
 | `src/rooms.ts` | findet den Raum um einen Punkt |
 | `src/lights.ts` | Lichtarten, Vorschau der Beleuchtung |
 | `src/foundry.ts`, `src/exporting.ts` | Szenendaten und Foundry-Paket |
@@ -74,4 +87,4 @@ npm run build
 1. **Editor**: steht.
 2. **Bibliothek**: steht. Sprite-Sheet-Import, eigene Sets, Favoriten, Kartenstile, Prompt-Vorlage.
 3. **Prompts**: optional direkte Bilderzeugung aus der App.
-4. **Ausbau**: Licht, Wandhöhe, Zäune und Möbel als Foundry-Tiles und der Geräte-Sync sind fertig. Offen: Regionalkarten.
+4. **Ausbau**: Licht, Wandhöhe, Zäune, Möbel als Foundry-Tiles, Geräte-Sync und Regionalkarten sind fertig.

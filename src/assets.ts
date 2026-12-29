@@ -6,7 +6,7 @@ import type { Item, MapDoc } from "./types";
 export interface Asset { id: string; set: string; setName: string; name: string; cat: Category; w: number; h: number; src: string; created: number }
 
 export const assets = new Map<string, Asset>();
-const LAYER: Record<Category, Item["layer"]> = { Bauteile: "static", Natur: "static", Möbel: "objects", Gegenstände: "objects", Kreaturen: "creatures" };
+const LAYER: Record<Category, Item["layer"]> = { Orte: "static", Landschaft: "static", Schrift: "static", Bauteile: "static", Natur: "static", Möbel: "objects", Gegenstände: "objects", Kreaturen: "creatures" };
 
 async function register(a: Asset) {
   const img = new Image(); img.src = a.src; await img.decode();

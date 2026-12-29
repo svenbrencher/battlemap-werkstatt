@@ -2,18 +2,22 @@ import { cellAt, snapItem, snapVertex, worldSize } from "./grid";
 import { drawLighting, drawLightIcons, makeLight, offWall } from "./lights";
 import { prop } from "./props";
 import { cachedOp, drawItem, drawScene, hits, previewOp, renderGround, wallBox, type Box } from "./render";
-import { uid, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type Light, type LightKind, type MapDoc, type Paint, type Pt, type TerrainId, type Wall, type WallStyle } from "./types";
+import { layersOf, uid, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type Light, type LightKind, type MapDoc, type Paint, type Pt, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
+import { isText, itemSize, lineLength, nearRoute, num as len, routeBox, routeLine, smooth, travel, UNIT } from "./region";
 import { roomAt } from "./rooms";
 import { doorPose, nearestOnWalls, segments, simplify } from "./walls";
 
-export type Tool = "select" | "ground" | "wall" | "door" | "library" | "light" | "layers";
-export type Selection = { type: "item" | "wall" | "door" | "light"; id: string } | null;
+export type Tool = "select" | "ground" | "wall" | "door" | "library" | "light" | "route" | "names" | "measure" | "layers";
+export type Selection = { type: "item" | "wall" | "door" | "light" | "route"; id: string } | null;
 
 export interface Settings {
   tool: Tool;
   paint: Paint; groundMode: "brush" | "cells" | "rect"; brush: number;
   wallStyle: WallStyle; wallLow: boolean; wallMode: "room" | "line" | "free"; roomFloor: TerrainId | null;
   light: LightKind; lightView: boolean;
+  route: RouteKind; river: number;
+  /** Schriftart und Text, die der nächste Tipp mit dem Namenswerkzeug setzt. */
+  text: string; name: string;
   door: DoorKind; stamp: string | null; snap: boolean;
 }
 
@@ -23,7 +27,8 @@ type Gesture =
   | { k: "pinch"; d: number; x: number; y: number }
   | { k: "op"; op: GroundOp; start: Pt; seen: Set<string> }
   | { k: "wall"; pts: Pt[]; rect: boolean; free: boolean }
-  | { k: "move"; start: Pt; orig: Item | Wall | Door | Light; moved: boolean }
+  | { k: "move"; start: Pt; orig: Item | Wall | Door | Light | Route; moved: boolean }
+  | { k: "trace"; pts: Pt[]; route: boolean }
   | { k: "reach"; orig: Light }
   | { k: "rotate"; orig: Item }
   | { k: "scale"; orig: Item; d0: number };
@@ -43,6 +48,10 @@ export class Editor {
   toast: (t: string) => void = () => {};
   /** Das gerade gesetzte Element wurde noch einmal angetippt: weiter mit dem Auswahlwerkzeug. */
   onGrab: () => void = () => {};
+
+  /** Zuletzt gemessene Strecke. */
+  track: Pt[] = [];
+  onNamed: () => void = () => {};
 
   private past: MapDoc[] = [];
   private future: MapDoc[] = [];
@@ -100,7 +109,7 @@ export class Editor {
     this.future = []; this.apply(next);
   }
   private apply(next: MapDoc) {
-    this.invalidate(this.doc.ground, next.ground);
+    this.invalidate(this.doc, next);
     this.doc = { ...next, updated: Date.now() };
     if (this.sel && !this.selected()) this.sel = null;
     this.onChange(); this.onUI(); this.draw();
@@ -109,7 +118,7 @@ export class Editor {
   patch(p: Partial<MapDoc>) { this.doc = { ...this.doc, ...p, updated: Date.now() }; this.onChange(); this.onUI(); this.draw(); }
   private step(from: MapDoc[], to: MapDoc[]) {
     const d = from.pop(); if (!d) return;
-    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid, style: this.doc.style, dark: this.doc.dark });
+    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid, style: this.doc.style, dark: this.doc.dark, region: this.doc.region });
   }
   /** Läuft gerade eine Geste? */
   get busy() { return this.g.k !== "none" || !!this.live; }
@@ -120,8 +129,9 @@ export class Editor {
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
 
-  selected(): Item | Wall | Door | Light | undefined {
+  selected(): Item | Wall | Door | Light | Route | undefined {
     const s = this.sel; if (!s) return;
+    if (s.type === "route") return this.doc.routes?.find((i) => i.id === s.id);
     if (s.type === "light") return this.doc.lights?.find((i) => i.id === s.id);
     return s.type === "item" ? this.doc.items.find((i) => i.id === s.id) : s.type === "wall" ? this.doc.walls.find((i) => i.id === s.id) : this.doc.doors.find((i) => i.id === s.id);
   }
@@ -130,11 +140,13 @@ export class Editor {
   updateDoor(id: string, p: Partial<Door>) { this.commit({ ...this.doc, doors: this.doc.doors.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
   updateWall(id: string, p: Partial<Wall>) { this.commit({ ...this.doc, walls: this.doc.walls.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
   updateLight(id: string, p: Partial<Light>) { this.commit({ ...this.doc, lights: this.doc.lights?.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
+  updateRoute(id: string, p: Partial<Route>) { this.commit({ ...this.doc, routes: this.doc.routes?.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
   addLights(l: Light[]) { this.commit({ ...this.doc, lights: [...(this.doc.lights ?? []), ...l] }); }
   remove() {
     const s = this.sel; if (!s) return; this.sel = null; const d = this.doc;
     if (s.type === "item") this.commit({ ...d, items: d.items.filter((i) => i.id !== s.id) });
     else if (s.type === "light") this.commit({ ...d, lights: d.lights?.filter((i) => i.id !== s.id) });
+    else if (s.type === "route") this.commit({ ...d, routes: d.routes?.filter((i) => i.id !== s.id) });
     else if (s.type === "door") this.commit({ ...d, doors: d.doors.filter((i) => i.id !== s.id) });
     else this.commit({ ...d, walls: d.walls.filter((i) => i.id !== s.id), doors: d.doors.filter((x) => x.wall !== s.id) });
   }
@@ -150,7 +162,7 @@ export class Editor {
     const rest = this.doc.items.filter((x) => x !== i); this.commit({ ...this.doc, items: front ? [...rest, i] : [i, ...rest] });
   }
   usable(l: LayerId): boolean {
-    const s = this.doc.layers[l], name = { ground: "Untergrund", static: "Statische Elemente", objects: "Bewegliche Objekte", creatures: "Kreaturen" }[l];
+    const s = this.doc.layers[l], name = layersOf(this.doc).find((x) => x.id === l)!.name;
     if (s.locked) { this.toast(`Die Ebene „${name}“ ist gesperrt.`); return false; }
     if (!s.visible) { this.toast(`Die Ebene „${name}“ ist ausgeblendet.`); return false; }
     return true;
@@ -207,13 +219,13 @@ export class Editor {
   private handles(): { rot: Pt; scale: Pt } | null {
     const i = this.selected() as Item | undefined, d = i && this.sel?.type === "item" ? prop(i.def) : null;
     if (!i || !d) return null;
-    const hw = (d.w / 2) * i.s, hh = (d.h / 2) * i.s, off = 30 / this.view.z, c = Math.cos(i.rot), s = Math.sin(i.rot);
+    const z = itemSize(i), hw = (z.w / 2) * i.s, hh = (z.h / 2) * i.s, off = 30 / this.view.z, c = Math.cos(i.rot), s = Math.sin(i.rot);
     const at = (x: number, y: number): Pt => [i.x + x * c - y * s, i.y + x * s + y * c];
     return { rot: at(0, -hh - off), scale: at(hw + 8 / this.view.z, hh + 8 / this.view.z) };
   }
   private free(l: LayerId) { return this.doc.layers[l].visible && !this.doc.layers[l].locked; }
   private over(id: string, p: Pt): boolean {
-    const i = this.doc.items.find((x) => x.id === id), d = i && prop(i.def), tol = 14 / this.view.z; if (!i || !d) return false;
+    const i = this.doc.items.find((x) => x.id === id), d = i && prop(i.def) && itemSize(i), tol = 14 / this.view.z; if (!i || !d) return false;
     const dx = p[0] - i.x, dy = p[1] - i.y, c = Math.cos(-i.rot), s = Math.sin(-i.rot);
     return Math.abs(dx * c - dy * s) <= Math.max((d.w / 2) * i.s, tol) && Math.abs(dx * s + dy * c) <= Math.max((d.h / 2) * i.s, tol);
   }
@@ -231,8 +243,10 @@ export class Editor {
     if (this.free("static")) {
       for (const d of this.doc.doors) { const q = doorPose(d, this.doc.walls); if (q && Math.hypot(q.x - p[0], q.y - p[1]) < Math.max(q.half, tol)) return { type: "door", id: d.id }; }
       const it = items("static"); if (it) return it;
+      const near = (this.doc.routes ?? []).filter((r) => r.kind !== "river").map((r) => ({ r, d: nearRoute(r, p) })).sort((a, b) => a.d - b.d)[0]; if (near && near.d < Math.max(0.15, tol)) return { type: "route", id: near.r.id };
       const n = nearestOnWalls(this.doc.walls, p); if (n && n.dist < Math.max(0.2, tol)) return { type: "wall", id: n.wall.id };
     }
+    if (this.free("ground")) { const near = (this.doc.routes ?? []).filter((r) => r.kind === "river").map((r) => ({ r, d: nearRoute(r, p) })).sort((a, b) => a.d - b.d)[0]; if (near && near.d < Math.max(0.15, tol)) return { type: "route", id: near.r.id }; }
     return null;
   }
 
@@ -250,15 +264,22 @@ export class Editor {
     const p = this.toWorld(e.clientX, e.clientY), t = this.set.tool;
     const panning = e.button === 1 || e.button === 2 || this.space;
     // Sobald ein Stift benutzt wurde, zeichnet nur noch der Stift und der Finger verschiebt.
-    const finger = this.pen && e.pointerType === "touch" && (t === "ground" || t === "wall");
+    const finger = this.pen && e.pointerType === "touch" && ["ground", "wall", "route", "measure"].includes(t);
     if (panning || finger) { this.g = { k: "pan", x, y, moved: false, tap: false }; return; }
     this.press = { t: performance.now(), x, y };
     if (t === "ground") { if (this.usable("ground")) this.startPaint(p); }
     else if (t === "wall") { if (this.usable("static")) this.startWall(p); }
+    else if (t === "route") { if (this.usable(this.set.route === "river" ? "ground" : "static")) { this.sel = null; this.g = { k: "trace", pts: [this.anchor(p)], route: true }; this.onUI(); } }
+    else if (t === "measure") { this.track = []; this.g = { k: "trace", pts: [this.anchor(p)], route: false }; }
     else this.startSelect(p, x, y);
     this.draw();
   };
 
+  /** Wege beginnen und enden genau an Orten, wenn sie dicht daneben liegen. */
+  private anchor(p: Pt): Pt {
+    const tol = Math.max(0.45, 18 / this.view.z), hit = this.doc.items.filter((i) => prop(i.def)?.cat === "Orte").map((i) => ({ i, d: Math.hypot(i.x - p[0], i.y - p[1]) })).sort((a, b) => a.d - b.d)[0];
+    return hit && hit.d < tol ? [hit.i.x, hit.i.y] : p;
+  }
   private startPaint(p: Pt) {
     const { paint: t, groundMode: m, brush: w } = this.set;
     if (m === "cells" || (m === "rect" && this.doc.grid.kind.startsWith("hex"))) { const c = this.cell(p); this.g = { k: "op", op: { k: "cells", t, cells: c ? [c] : [] }, start: p, seen: new Set(c ? [c.join()] : []) }; }
@@ -298,7 +319,7 @@ export class Editor {
       if (near(h.rot)) { this.g = { k: "rotate", orig: i }; return; }
       if (near(h.scale)) { this.g = { k: "scale", orig: i, d0: Math.hypot(p[0] - i.x, p[1] - i.y) }; return; }
     }
-    const stamping = (this.set.tool === "library" && this.set.stamp) || this.set.tool === "door";
+    const stamping = (this.set.tool === "library" && this.set.stamp) || this.set.tool === "door" || (this.set.tool === "names" && !!this.set.name.trim());
     // Beim Stempeln greift ein Tipp nur das zuletzt gesetzte Element. Alles andere bleibt Ablagefläche,
     // sonst ließe sich kein Krug auf einen Tisch stellen.
     const fresh = this.set.tool === "library" && this.lastPlaced && this.free((this.doc.items.find((i) => i.id === this.lastPlaced) ?? { layer: "ground" as LayerId }).layer) && this.over(this.lastPlaced, p);
@@ -356,6 +377,7 @@ export class Editor {
         }
         break;
       }
+      case "trace": for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const q = this.toWorld(c.clientX, c.clientY), l = g.pts[g.pts.length - 1]; if (Math.hypot(q[0] - l[0], q[1] - l[1]) > 4 / this.view.z) g.pts.push(q); } break;
       case "wall":
         if (g.rect) g.pts = this.rect(this.wallStart, p, false);
         else if (g.free) { const l = g.pts[g.pts.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 0.12) g.pts.push(p); }
@@ -383,14 +405,15 @@ export class Editor {
     this.draw();
   };
   private withItem(i: Item): MapDoc { return { ...this.doc, items: this.doc.items.map((x) => (x.id === i.id ? i : x)) }; }
-  private moveSel(o: Item | Wall | Door | Light, p: Pt, start: Pt) {
+  private moveSel(o: Item | Wall | Door | Light | Route, p: Pt, start: Pt) {
     const dx = p[0] - start[0], dy = p[1] - start[1], d = this.doc;
     if ("dim" in o) { const [x, y] = this.lightSpot([o.x + dx, o.y + dy]); this.live = this.withLight({ ...o, x, y }); }
     else if ("def" in o) {
-      const q = prop(o.def)!, turned = Math.abs(Math.sin(o.rot)) > 0.7, w = q.w * o.s, h = q.h * o.s;
-      const [x, y] = snapItem(d.grid.kind, [o.x + dx, o.y + dy], turned ? h : w, turned ? w : h, this.set.snap);
+      const q = itemSize(o), turned = Math.abs(Math.sin(o.rot)) > 0.7, w = q.w * o.s, h = q.h * o.s;
+      const [x, y] = snapItem(d.grid.kind, [o.x + dx, o.y + dy], turned ? h : w, turned ? w : h, this.set.snap && !isText(o));
       this.live = this.withItem({ ...o, x, y });
-    } else if ("pts" in o) {
+    } else if ("pts" in o && !("style" in o)) this.live = { ...d, routes: d.routes?.map((r) => (r.id === o.id ? { ...r, pts: r.pts.map(([a, b]): Pt => [a + dx, b + dy]) } : r)) };
+    else if ("pts" in o) {
       const f = snapVertex(d.grid.kind, [o.pts[0][0] + dx, o.pts[0][1] + dy], this.set.snap), mx = f[0] - o.pts[0][0], my = f[1] - o.pts[0][1];
       this.live = { ...d, walls: d.walls.map((w) => (w.id === o.id ? { ...w, pts: w.pts.map(([a, b]): Pt => [a + mx, b + my]) } : w)) };
     } else {
@@ -425,11 +448,12 @@ export class Editor {
     if (g.k === "pan" && g.tap && !g.moved) this.tapAt(p);
     else if (g.k === "op") {
       const op = g.op;
-      if (this.fillRoom(e, p, op)) return;
-      if (op.k === "stroke") op.pts = simplify(op.pts, 0.025);
+      if (!this.doc.region && this.fillRoom(e, p, op)) return;
+      if (op.k === "stroke") op.pts = simplify(op.pts, this.doc.region ? Math.max(0.05, op.w * 0.03) : 0.025);
       const area = op.k === "poly" ? Math.abs((op.pts[2][0] - op.pts[0][0]) * (op.pts[2][1] - op.pts[0][1])) : 1;
       if (area > 0.01 && !(op.k === "cells" && !op.cells.length)) this.commit({ ...this.doc, ground: [...this.doc.ground, op] });
-    } else if (g.k === "wall") this.endWall(g);
+    } else if (g.k === "trace") this.endTrace(g);
+    else if (g.k === "wall") this.endWall(g);
     else if (live) this.commit(live);
     this.draw();
   };
@@ -453,7 +477,19 @@ export class Editor {
     this.dab = { t: now, x, y, op }; return false;
   }
 
+  private endTrace(g: { pts: Pt[]; route: boolean }) {
+    const last = this.anchor(g.pts[g.pts.length - 1]), pts = simplify([...g.pts.slice(0, -1), last], 0.07); if (pts.length < 2 || lineLength(pts) < 0.3) { this.onUI(); return; }
+    if (!g.route) { this.track = smooth(pts, 5); this.onUI(); return; }
+    const r: Route = { id: uid(), kind: this.set.route, pts, ...(this.set.route === "river" ? { w: this.set.river } : {}) };
+    this.sel = { type: "route", id: r.id }; this.commit({ ...this.doc, routes: [...(this.doc.routes ?? []), r] });
+  }
+
   private tapAt(p: Pt) {
+    if (this.set.tool === "names") {
+      const label = this.set.name.trim(); if (!this.inside(p)) { this.select(null); return; }
+      if (!label) { this.select(null); this.toast("Schreib zuerst einen Namen oder würfle einen."); return; }
+      this.place({ ...this.makeItem(this.set.text, p), x: p[0], y: p[1], label }); this.set.name = ""; this.onNamed(); return;
+    }
     if (this.set.tool === "light") {
       if (!this.inside(p)) { this.select(null); return; }
       const l = makeLight(this.set.light, this.lightSpot(p)); this.sel = { type: "light", id: l.id }; this.addLights([l]); return;
@@ -508,10 +544,16 @@ export class Editor {
 
   /* ---------- Zeichnen ---------- */
 
-  private invalidate(a: GroundOp[], b: GroundOp[]) {
-    if (a === b) return;
-    let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++;
-    const boxes: Box[] = [...a.slice(n), ...b.slice(n)].map((o) => cachedOp(o, this.doc.grid).box);
+  private invalidate(from: MapDoc, to: MapDoc) {
+    const a = from.ground, b = to.ground, boxes: Box[] = [];
+    if (a !== b) { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; boxes.push(...[...a.slice(n), ...b.slice(n)].map((o) => cachedOp(o, from).box)); }
+    if (from.region) {
+      // Bäume und Berge machen Platz für Orte, Schrift und Wege, also ändert sich auch der Untergrund
+      const diff = <T>(x: T[], y: T[]) => { const p = new Set(x), q = new Set(y); return [...x.filter((o) => !q.has(o)), ...y.filter((o) => !p.has(o))]; };
+      for (const r of diff(from.routes ?? [], to.routes ?? [])) { const v = routeBox(r); boxes.push([v[0] - 1, v[1] - 1, v[2] + 1, v[3] + 1]); }
+      for (const i of diff(from.items, to.items)) if (i.layer === "static") { const z = itemSize(i), m = Math.hypot(z.w, z.h) * i.s * 0.5 + 1.6; boxes.push([i.x - m, i.y - m, i.x + m, i.y + m]); }
+    }
+    if (!boxes.length) return;
     for (const [k, c] of this.chunks) {
       const [lod, cx, cy] = k.split(",").map(Number), s = CHUNK / lod, v: Box = [cx * s - 0.5, cy * s - 0.5, (cx + 1) * s + 0.5, (cy + 1) * s + 0.5];
       if (boxes.some((q) => hits(q, v))) c.dirty = true;
@@ -576,6 +618,8 @@ export class Editor {
     if (this.ghost) { c.globalAlpha = 0.8; drawItem(c, this.ghost, k); c.globalAlpha = 1; }
     if (this.set.lightView) drawLighting(c, d);
     c.restore();
+    const g = this.g, way = g.k === "trace" ? g.pts : this.set.tool === "measure" ? this.track : [];
+    if (way.length > 1) { c.beginPath(); way.forEach((q, i) => (i ? c.lineTo(...q) : c.moveTo(...q))); c.lineJoin = c.lineCap = "round"; c.strokeStyle = "rgba(12,30,36,.75)"; c.lineWidth = 6 / v.z; c.stroke(); c.strokeStyle = "#ffd15c"; c.lineWidth = 3 / v.z; c.stroke(); }
     if (this.set.tool === "light") drawLightIcons(c, d, 1 / v.z, this.sel?.type === "light" ? this.sel.id : null);
     this.drawSelection(c, d); this.drawMeasure(c);
   }
@@ -585,11 +629,14 @@ export class Editor {
     const px = 1 / this.view.z, frame = () => { c.strokeStyle = "rgba(12,30,36,.8)"; c.lineWidth = 4 * px; c.stroke(); c.strokeStyle = "#ffd15c"; c.lineWidth = 2 * px; c.stroke(); };
     if (s.type === "item") {
       const i = d.items.find((x) => x.id === s.id), q = i && prop(i.def); if (!i || !q) return;
-      const hw = (q.w / 2) * i.s, hh = (q.h / 2) * i.s;
+      const z = itemSize(i), hw = (z.w / 2) * i.s, hh = (z.h / 2) * i.s;
       c.save(); c.translate(i.x, i.y); c.rotate(i.rot);
       c.beginPath(); c.rect(-hw, -hh, hw * 2, hh * 2); c.moveTo(0, -hh); c.lineTo(0, -hh - 30 * px); frame();
       const knob = (x: number, y: number, round: boolean) => { c.beginPath(); round ? c.arc(x, y, 9 * px, 0, 7) : c.rect(x - 8 * px, y - 8 * px, 16 * px, 16 * px); c.fillStyle = "#ffd15c"; c.fill(); c.strokeStyle = "#12292f"; c.lineWidth = 2 * px; c.stroke(); };
       knob(0, -hh - 30 * px, true); knob(hw + 8 * px, hh + 8 * px, false); c.restore();
+    } else if (s.type === "route") {
+      const o = d.routes?.find((x) => x.id === s.id); if (!o) return;
+      c.beginPath(); routeLine(o).forEach((v, n) => (n ? c.lineTo(...v) : c.moveTo(...v))); c.lineJoin = c.lineCap = "round"; frame();
     } else if (s.type === "door") {
       const o = d.doors.find((x) => x.id === s.id), p = o && doorPose(o, d.walls); if (!p) return;
       c.save(); c.translate(p.x, p.y); c.rotate(p.ang); c.beginPath(); c.rect(-p.half - 0.12, -0.32, p.half * 2 + 0.24, 0.64); frame(); c.restore();
@@ -602,6 +649,9 @@ export class Editor {
   private drawMeasure(c: CanvasRenderingContext2D) {
     const g = this.g; let b: Box | null = null, line = false;
     if (g.k === "reach") { const l = (this.live ?? this.doc).lights?.find((q) => q.id === g.orig.id); if (l) this.tag(c, `hell ${num(l.bright)}, dämmrig ${num(l.dim)} Felder`, l.x, l.y - 30 / this.view.z); return; }
+    const way = g.k === "trace" ? g.pts : this.set.tool === "measure" ? this.track : [], r = this.doc.region;
+    if (r && way.length > 1) { const n = lineLength(way), e = way[way.length - 1]; this.tag(c, `${len(n * r.per)} ${UNIT[r.unit]}, ${travel(n, r, 24)}`, e[0], e[1] - 12 / this.view.z); return; }
+    if (r && g.k === "op") return;
     if (g.k === "wall" && !g.free) { b = wallBox({ id: "", pts: g.pts, closed: false, style: "stone" }); line = !g.rect; }
     else if (g.k === "op" && g.op.k === "poly") b = wallBox({ id: "", pts: g.op.pts, closed: false, style: "stone" });
     if (!b) return;

@@ -1,7 +1,7 @@
 import type { Asset } from "./assets";
 import { isOwn, PROPS } from "./props";
-import { TERRAINS } from "./textures";
-import { LIGHT_KINDS, WALL_STYLES, type MapDoc } from "./types";
+import { isTerrain } from "./textures";
+import { LIGHT_KINDS, ROUTE_KINDS, WALL_STYLES, type MapDoc } from "./types";
 
 export interface Saved { id: string; name: string; updated: number; doc: MapDoc; thumb: string }
 
@@ -49,7 +49,7 @@ export function parseMap(text: string): MapDoc {
   try { d = JSON.parse(text); } catch { throw bad(); }
   const num = (...v: unknown[]) => v.every((x) => typeof x === "number" && Number.isFinite(x));
   const pts = (p: unknown) => Array.isArray(p) && p.length > 0 && p.every((q) => Array.isArray(q) && q.length === 2 && num(...q));
-  const t = new Set<string>([...TERRAINS.map((x) => x.id), "erase"]), defs = new Set(PROPS.map((p) => p.id));
+  const t = { has: (x: unknown) => x === "erase" || isTerrain(x) }, defs = new Set(PROPS.map((p) => p.id));
   const ok = d && d.version === 1 && typeof d.id === "string" && typeof d.name === "string" && num(d.updated, d.created)
     && d.grid && ["square", "hexR", "hexQ", "none"].includes(d.grid.kind) && num(d.grid.cols, d.grid.rows) && d.grid.cols >= 1 && d.grid.rows >= 1 && d.grid.cols <= 200 && d.grid.rows <= 200
     && d.base !== ("erase" as string) && t.has(d.base)
@@ -61,7 +61,10 @@ export function parseMap(text: string): MapDoc {
   if (!ok) throw bad();
   d.lights = (Array.isArray(d.lights) ? d.lights : []).filter((l) => l && typeof l.id === "string" && LIGHT_KINDS.includes(l.kind) && num(l.x, l.y, l.bright, l.dim) && l.dim > 0 && l.dim <= 100 && l.bright >= 0 && l.bright <= l.dim && /^#[0-9a-f]{6}$/i.test(l.color));
   d.dark = num(d.dark) ? Math.max(0, Math.min(1, d.dark!)) : 0;
+  const g = d.region; if (g && !(num(g.per) && g.per > 0 && ["km", "mi"].includes(g.unit))) d.region = { per: 10, unit: "km", bar: true };
+  if (d.routes) d.routes = (Array.isArray(d.routes) ? d.routes : []).filter((r) => r && typeof r.id === "string" && ROUTE_KINDS.includes(r.kind) && pts(r.pts) && r.pts.length > 1);
   if (d.style && !["paint", "parchment", "moon", "grim"].includes(d.style)) delete d.style;
   d.items = d.items.filter((i) => defs.has(i.def) || isOwn(i.def));
+  for (const i of d.items) if (i.label !== undefined && typeof i.label !== "string") delete i.label;
   return d;
 }

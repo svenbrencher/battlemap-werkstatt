@@ -28,10 +28,10 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
 
   const buttons = PRESETS.map((p) => {
     const pic = h("span", { class: "pic" });
-    const b = h("button", { type: "button", class: "sheet", onclick: () => { choice.preset = p.id; mark(); drawForm(); } }, pic, h("strong", null, p.name), h("span", null, p.text));
+    const b = h("button", { type: "button", class: "sheet", onclick: () => { const old = PRESETS.find((x) => x.id === choice.preset)!; if (!!old.region !== !!p.region) choice.grid = p.region ? "hexR" : "square"; choice.preset = p.id; mark(); drawForm(); } }, pic, h("strong", null, p.name), h("span", null, p.text));
     return { p, b, pic };
   });
-  sheets.append(...buttons.map((x) => x.b));
+  sheets.append(h("h3", null, "Battlemaps"), ...buttons.filter((x) => !x.p.region).map((x) => x.b), h("h3", null, "Regionalkarten"), ...buttons.filter((x) => x.p.region).map((x) => x.b));
   const mark = () => buttons.forEach((x) => x.b.setAttribute("aria-pressed", String(x.p.id === choice.preset)));
   mark();
   // Vorschaubilder nacheinander zeichnen, damit die Seite sofort bedienbar ist
