@@ -97,6 +97,25 @@ export function cutout(src: Pixels, bg: Backdrop, strength = 0.5, dropShadow = t
   return { w, h, data: d };
 }
 
+/** Wie stark die Elemente zur Hintergrundfarbe hin gefärbt sind (Median). Ab etwa 8 ist es ein Farbstich, kein Motiv. */
+export function castOf({ data }: Pixels, bg: Backdrop): number {
+  if (bg.mode !== "chroma") return 0;
+  const kb = cb(...bg.color), kr = cr(...bg.color), K = Math.hypot(kb, kr), v: number[] = [];
+  for (let i = 0; i < data.length; i += 4 * 37) if (data[i + 3] > 250) v.push((cb(data[i], data[i + 1], data[i + 2]) * kb + cr(data[i], data[i + 1], data[i + 2]) * kr) / K);
+  return v.length ? v.sort((a, b) => a - b)[v.length >> 1] : 0;
+}
+/** Bildmodelle färben Objekte gern in der Farbe des Grundes ein. Nimmt nur diesen Anteil zurück, die Helligkeit bleibt. */
+export function uncast({ data }: Pixels, bg: Backdrop, amount = 0.75) {
+  const kb = cb(...bg.color), kr = cr(...bg.color), K = Math.hypot(kb, kr), ub = kb / K, ur = kr / K;
+  for (let i = 0; i < data.length; i += 4) {
+    if (!data[i + 3]) continue;
+    const u = cb(data[i], data[i + 1], data[i + 2]), v = cr(data[i], data[i + 1], data[i + 2]), par = u * ub + v * ur; if (par <= 0) continue;
+    // Kräftige Eigenfarben wie Orange schonen, sonst kippen sie ins Gelbgrüne
+    const k = par * amount * (1 - clamp((Math.abs(u * ur - v * ub) - 14) / 34)), b = -k * ub, c = -k * ur;
+    data[i] += 1.402 * c; data[i + 1] += -0.3441 * b - 0.7141 * c; data[i + 2] += 1.772 * b;
+  }
+}
+
 export interface Part { id: number; x0: number; y0: number; x1: number; y1: number; area: number }
 export interface Segments { f: number; lw: number; lh: number; labels: Int32Array; parts: Part[] }
 export interface Edits { cuts: Line[]; merges: [number, number][][]; whole: boolean }
@@ -172,7 +191,15 @@ export function readingOrder<T extends { x0: number; y0: number; x1: number; y1:
     if (r) { const y = r.reduce((s, q) => s + cy(q), 0) / r.length, H = Math.max(...r.map((q) => q.y1 - q.y0), p.y1 - p.y0); if (cy(p) - y < H * 0.5) { r.push(p); continue; } }
     rows.push([p]);
   }
-  return rows.flatMap((r) => r.sort((a, b) => a.x0 - b.x0));
+  // Steht in einer Reihe etwas untereinander, etwa ein Stuhl unter einem langen Tisch, gilt dort erst oben, dann unten
+  return rows.flatMap((r) => {
+    const cols: { x0: number; x1: number; list: T[] }[] = [];
+    for (const p of r.sort((a, b) => a.x0 - b.x0)) {
+      const c = cols[cols.length - 1], over = c ? Math.min(c.x1, p.x1) - p.x0 : 0;
+      if (c && over > 0.5 * Math.min(c.x1 - c.x0, p.x1 - p.x0)) { c.list.push(p); c.x1 = Math.max(c.x1, p.x1); } else cols.push({ x0: p.x0, x1: p.x1, list: [p] });
+    }
+    return cols.flatMap((c) => (c.list.length > 1 && c.list.length < parts.length ? readingOrder(c.list) : c.list));
+  });
 }
 
 /** Schneidet ein Element aus; Pixel von Nachbarn im selben Rechteck fallen weg. */

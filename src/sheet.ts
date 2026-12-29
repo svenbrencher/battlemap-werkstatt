@@ -1,7 +1,7 @@
 import { assets, removeAsset, saveAssets, type Asset } from "./assets";
 import { CATEGORIES, PROPS, type Category } from "./props";
 import { sheetPrompt, THEMES } from "./prompts";
-import { cutout, extract, findBackdrop, segment, type Backdrop, type Edits, type Part, type Pixels, type Segments } from "./slice";
+import { castOf, cutout, extract, findBackdrop, segment, uncast, type Backdrop, type Edits, type Part, type Line, type Pixels, type Segments } from "./slice";
 import { listMaps } from "./store";
 import { uid } from "./types";
 import { deliver, dialog, h, icon, segmented, slug, toast } from "./ui";
@@ -18,7 +18,7 @@ const KEYS: [RegExp, Category, number][] = [
   [/amboss|feuer/, "Gegenstände", 1],
   [/zelt/, "Gegenstände", 3], [/boot|kahn/, "Gegenstände", 3], [/kran/, "Bauteile", 3], [/ritual|kreis aus/, "Bauteile", 3], [/sarkophag|sarg|altar/, "Bauteile", 2], [/säule|grabstein|statue|wegweiser|ofen/, "Bauteile", 1],
   [/baum(?!stumpf)|stamm/, "Natur", 3], [/fels|busch|stumpf|pflanze|pilz|farn/, "Natur", 1], [/teppich|fell/, "Möbel", 2], [/lang\w* .*tisch|theke|tafel/, "Möbel", 3], [/tisch|werkbank|bank|regal|bett/, "Möbel", 2], [/stuhl|hocker/, "Möbel", 0.75], [/schrank|thron/, "Möbel", 1],
-  [/kiste|truhe|fass|sack|kessel|käfig|puppe|bottich|amboss|blasebalg|feuer|kiste|haufen|schwein|ständer|stapel|rolle\b|netz/, "Gegenstände", 1], [/karren|wagen/, "Gegenstände", 2], [/leuchter|laterne|kugel|buch|bücher|urne|laute|mörser|schriftrolle|barren|schild|globus|rucksack|tau\b|anker|schwert/, "Gegenstände", 0.5],
+  [/kiste|truhe|fass|sack|kessel|käfig|puppe|bottich|amboss|blasebalg|feuer|kiste|topf\b|haufen|schwein|ständer|stapel|rolle\b|netz/, "Gegenstände", 1], [/karren|wagen/, "Gegenstände", 2], [/leuchter|laterne|kugel|buch|bücher|urne|laute|mörser|schriftrolle|barren|schild|globus|rucksack|tau\b|anker|schwert/, "Gegenstände", 0.5],
 ];
 /** Schätzt Kategorie und Länge aus dem Namen; beides bleibt änderbar. */
 export function guess(name: string): { cat: Category; size: number } {
@@ -58,7 +58,7 @@ export function openImport(done: (set: string) => void) {
 
   function stepSource() {
     const out = h("p", { class: "prompt" }), count = h("small", null);
-    const show = () => { const l = lines(); out.textContent = sheetPrompt(l.length ? l : THEMES[0].items); count.textContent = l.length > 12 ? `${l.length} Objekte. Ab 13 werden sie klein und ungenau.` : `${l.length} Objekte, höchstens 12 sind sinnvoll.`; };
+    const show = () => { const l = lines(); out.textContent = sheetPrompt(l.length ? l : THEMES[0].items); count.textContent = l.length > 12 ? `${l.length} Objekte. Ab 13 werden sie klein und ungenau.` : `${l.length} Objekte, höchstens 12 sind sinnvoll. Überlappen sie sich im Bild, nimm 9.`; };
     const area = h("textarea", { rows: 7, value: memo.text, "aria-label": "Objekte, eines pro Zeile", oninput: () => { memo.text = area.value; remember(); show(); } });
     show();
     body.replaceChildren(
@@ -76,7 +76,7 @@ export function openImport(done: (set: string) => void) {
 
   function stepCut(src: Pixels) {
     const bg: Backdrop = findBackdrop(src), edits: Edits = { cuts: [], merges: [], whole: false };
-    let strength = 0.5, shadow = true, mode: "tap" | "cut" = "tap", cut!: Pixels, seg!: Segments, sheet!: HTMLCanvasElement, picked = new Set<number>(), off: [number, number][] = [], drag: [number, number, number, number] | null = null;
+    let strength = 0.5, shadow = true, mode: "tap" | "cut" = "tap", cut!: Pixels, seg!: Segments, sheet!: HTMLCanvasElement, picked = new Set<number>(), off: [number, number][] = [], drag: [number, number][] | null = null, tint: boolean | null = null;
     const history: string[] = [];
     const view = h("canvas", { class: "sheetview", "aria-label": "Erkannte Elemente" }), bar = h("div", { class: "row tight" }), foot = h("div", { class: "row" });
     const at = (x: number, y: number) => seg.labels[Math.min(seg.lh - 1, Math.max(0, Math.floor(y / seg.f))) * seg.lw + Math.min(seg.lw - 1, Math.max(0, Math.floor(x / seg.f)))];
@@ -86,7 +86,7 @@ export function openImport(done: (set: string) => void) {
     const kept = () => { const s = skipped(); return seg.parts.filter((p) => !s.has(p.id)); };
     const mark = () => history.push(JSON.stringify({ e: edits, off }));
     const label = () => { seg = segment(cut, edits); picked = new Set(); paint(); };
-    const recut = () => { cut = cutout(src, bg, strength, shadow); sheet = toCanvas(cut); label(); };
+    const recut = () => { cut = cutout(src, bg, strength, shadow); tint ??= castOf(cut, bg) > 8; if (tint) uncast(cut, bg); sheet = toCanvas(cut); label(); };
 
     function paint() {
       const k = Math.min(1, 1100 / Math.max(src.w, src.h)); view.width = Math.round(src.w * k); view.height = Math.round(src.h * k);
@@ -101,7 +101,7 @@ export function openImport(done: (set: string) => void) {
         if (sel) { c.fillStyle = "rgba(255,209,92,.25)"; c.fillRect(x, y, w, hh); }
         if (!s) { c.fillStyle = sel ? "#c97a00" : "#17606c"; c.fillRect(x, y, 34, 28); c.fillStyle = "#fff"; c.font = "700 20px 'Alegreya Sans', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(++n), x + 17, y + 15); }
       }
-      c.lineWidth = 4; c.strokeStyle = "#c02a20"; c.setLineDash([10, 7]); for (const l of [...edits.cuts, ...(drag ? [drag] : [])]) { c.beginPath(); c.moveTo(l[0] * k, l[1] * k); c.lineTo(l[2] * k, l[3] * k); c.stroke(); } c.setLineDash([]);
+      c.lineWidth = 4; c.strokeStyle = "#c02a20"; c.lineCap = "round"; for (const l of [...edits.cuts, ...strokes(drag ?? [])]) { c.beginPath(); c.moveTo(l[0] * k, l[1] * k); c.lineTo(l[2] * k, l[3] * k); c.stroke(); } c.lineCap = "butt";
       controls();
     }
     function controls() {
@@ -114,13 +114,14 @@ export function openImport(done: (set: string) => void) {
         h("button", { type: "button", disabled: !history.length, class: "ico", "aria-label": "Rückgängig", onclick: () => { const q = JSON.parse(history.pop()!); Object.assign(edits, q.e); off = q.off; label(); } }, icon("undo")));
       foot.replaceChildren(h("button", { type: "button", class: "main", disabled: !n, onclick: () => next() }, n === 1 ? "Weiter mit 1 Element" : `Weiter mit ${n} Elementen`), h("button", { type: "button", onclick: stepSource }, "Anderes Bild"));
     }
+    const strokes = (l: [number, number][]): Line[] => l.slice(1).map((p, i) => [...l[i], ...p]);
     const pos = (e: PointerEvent): [number, number] => { const r = view.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * src.w, ((e.clientY - r.top) / r.height) * src.h]; };
-    view.addEventListener("pointerdown", (e) => { if (mode === "cut") { view.setPointerCapture(e.pointerId); const [x, y] = pos(e); drag = [x, y, x, y]; } });
-    view.addEventListener("pointermove", (e) => { if (drag) { const [x, y] = pos(e); drag = [drag[0], drag[1], x, y]; paint(); } });
+    view.addEventListener("pointerdown", (e) => { if (mode === "cut") { view.setPointerCapture(e.pointerId); drag = [pos(e)]; } });
+    view.addEventListener("pointermove", (e) => { if (drag) { const q = pos(e), l = drag[drag.length - 1]; if (Math.hypot(q[0] - l[0], q[1] - l[1]) < 5) return; drag.push(q); paint(); } });
     view.addEventListener("pointercancel", () => { drag = null; paint(); });
     view.addEventListener("pointerup", () => {
-      if (!drag) return; const l = drag; drag = null; if (Math.hypot(l[2] - l[0], l[3] - l[1]) < 12) { paint(); return; }
-      const before = seg.parts.length; mark(); edits.cuts.push(l); label();
+      if (!drag) return; const l = drag; drag = null; if (l.length < 2) { paint(); return; }
+      const before = seg.parts.length; mark(); edits.cuts.push(...strokes(l)); label();
       if (seg.parts.length <= before) { const q = JSON.parse(history.pop()!); Object.assign(edits, q.e); label(); toast("Hier trennt sich nichts. Zieh die Linie ganz durch das Element."); }
     });
     view.addEventListener("click", (e) => {
@@ -137,12 +138,14 @@ export function openImport(done: (set: string) => void) {
       stepName(found, true, fit ? "Die Namen stammen aus Deiner Objektliste, in Leserichtung. Prüfe kurz, ob sie passen." : "", () => { body.replaceChildren(...page); paint(); });
     }
     const wait = (f: () => void) => { let t = 0; return () => { clearTimeout(t); t = window.setTimeout(f, 180); }; }, later = wait(recut);
-    const page = [h("p", { class: "hint" }, "Tippe Elemente an, um sie zusammenzufassen oder wegzulassen. Mit „Trennen“ ziehst Du eine Linie zwischen zwei Teile."), bar, view,
+    const tintBox = h("input", { type: "checkbox", onchange: () => { tint = tintBox.checked; recut(); } });
+    const page = [h("p", { class: "hint" }, "Tippe Elemente an, um sie zusammenzufassen oder wegzulassen. Mit „Trennen“ ziehst Du eine Linie zwischen zwei Teile, gern auch gebogen an der Kontur entlang."), bar, view,
       h("div", { class: "opts wrap" },
         ...(bg.mode === "alpha" ? [] : [h("label", { class: "range" }, h("span", null, "Hintergrund entfernen"), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(strength), oninput: (e: Event) => { strength = Number((e.target as HTMLInputElement).value); later(); } })),
           h("label", { class: "check" }, h("input", { type: "checkbox", checked: shadow, onchange: (e: Event) => { shadow = (e.target as HTMLInputElement).checked; recut(); } }), h("span", null, "Weiche Schatten entfernen"))]),
+        ...(bg.mode === "chroma" ? [h("label", { class: "check" }, tintBox, h("span", null, "Farbstich ausgleichen"))] : []),
         h("label", { class: "check" }, h("input", { type: "checkbox", onchange: (e: Event) => { mark(); edits.whole = (e.target as HTMLInputElement).checked; label(); } }), h("span", null, "Alles ist ein einziges Element"))), foot];
-    body.replaceChildren(...page); recut();
+    body.replaceChildren(...page); recut(); tintBox.checked = !!tint;
     if (!seg.parts.length) toast("Kein Element gefunden. Verschiebe den Regler oder nimm ein Bild mit einfarbigem Hintergrund.");
   }
 

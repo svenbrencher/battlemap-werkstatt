@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { THEMES, sheetPrompt } from "../src/prompts";
-import { cutout, extract, findBackdrop, readingOrder, segment, type Pixels, type RGB } from "../src/slice";
+import { castOf, cutout, extract, findBackdrop, readingOrder, segment, uncast, type Pixels, type RGB } from "../src/slice";
 
 const W = 400, H = 300;
 function image(bg: RGB, shapes: [number, number, number, number, RGB][]): Pixels {
@@ -50,5 +50,15 @@ describe("Sprite-Sheet", () => {
   it("liest versetzte Reihen von links nach rechts", () => {
     const b = (n: number, x: number, y: number) => ({ n, x0: x, y0: y, x1: x + 50, y1: y + 50 }); expect(readingOrder([b(4, 0, 100), b(2, 100, 12), b(1, 0, 0), b(3, 200, 4), b(5, 100, 92)]).map((q) => q.n)).toEqual([1, 2, 3, 4, 5]);
   });
-  it("beschreibt jedes Thema mit genau zwölf Objekten", () => { for (const t of THEMES) { expect(t.items).toHaveLength(12); expect(sheetPrompt(t.items)).toContain("genau zwölf"); } });
+  it("liest Untereinanderstehendes in versetzten Reihen von oben nach unten", () => {
+    // Anordnung aus einem echten Firefly-Sheet
+    const b = (n: number, x0: number, y0: number, x1: number, y1: number) => ({ n, x0, y0, x1, y1 });
+    const l = [b(1, 67, 30, 388, 377), b(2, 405, 38, 1025, 237), b(3, 443, 240, 606, 387), b(4, 623, 240, 1017, 387), b(5, 70, 435, 371, 650), b(6, 395, 402, 603, 690), b(7, 617, 448, 730, 724), b(8, 742, 440, 1017, 685), b(9, 145, 600, 342, 850), b(10, 85, 835, 348, 1072), b(11, 360, 775, 790, 1082), b(12, 828, 696, 985, 1080)];
+    expect(readingOrder(l.reverse()).map((q) => q.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+  it("gleicht einen Magentastich aus und lässt Orange unberührt", () => {
+    const src = image(M, [[40, 40, 120, 120, [130, 75, 100]], [220, 40, 60, 60, [215, 125, 40]]]), bg = findBackdrop(src), cut = cutout(src, bg); expect(castOf(cut, bg)).toBeGreaterThan(8);
+    uncast(cut, bg); const wood = (90 * W + 90) * 4, lute = (70 * W + 250) * 4; expect(cut.data[wood + 2]).toBeLessThan(90); expect(Math.abs(cut.data[lute] - 215)).toBeLessThan(12);
+  });
+  it("beschreibt jedes Thema mit genau zwölf Objekten", () => { for (const t of THEMES) { expect(t.items).toHaveLength(12); expect(sheetPrompt(t.items)).toContain("zwölf einzelne"); } });
 });
