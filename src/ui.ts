@@ -19,7 +19,7 @@ const I: Record<string, string> = {
   back: "M15 4l-8 8 8 8", export: "M12 15V3M7 8l5-5 5 5M4 14v6h16v-6", fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", copy: "M8 8h12v12H8zM4 16V4h12", rotate: "M20 5v5h-5M20 10a8 8 0 10.5 5", flip: "M12 3v18M9 7L3 17h6zM15 7l6 10h-6z",
   front: "M4 4h11v11H4zM9 20h11V9", eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6", eyeoff: "M3 3l18 18M6 7c-2.5 2-4 5-4 5s4 7 10 7c1.700 0 3.200-.5 4.500-1.300M10 5.200C16 4 22 12 22 12s-.8 1.500-2.300 3.100",
-  lock: "M5 11h14v10H5zM8 11V7a4 4 0 018 0v4", unlock: "M5 11h14v10H5zM8 11V7a4 4 0 017.500-2", close: "M5 5l14 14M19 5L5 19", open: "M4 21V5l9-2v18zM13 6h6v15M2 21h20",
+  lock: "M5 11h14v10H5zM8 11V7a4 4 0 018 0v4", unlock: "M5 11h14v10H5zM8 11V7a4 4 0 017.500-2", close: "M5 5l14 14M19 5L5 19", star: "M12 3l2.700 5.800 6.300.800-4.600 4.400 1.200 6.300L12 17.200 6.400 20.300l1.200-6.300L3 9.600l6.300-.800z", plus: "M12 5v14M5 12h14", edit: "M4 20l1-5L16 4l4 4L9 19z", open: "M4 21V5l9-2v18zM13 6h6v15M2 21h20",
 };
 export function icon(name: string): SVGSVGElement {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(s.namespaceURI, "path");
@@ -33,13 +33,15 @@ export function segmented<T extends string>(label: string, opts: [T, string][], 
 let timer = 0;
 export function toast(text: string) {
   let t = document.querySelector<HTMLElement>("#toast");
-  if (!t) document.body.append((t = h("div", { id: "toast", role: "status" })));
+  t ??= h("div", { id: "toast", role: "status" });
+  // Ein modaler Dialog verdeckt alles außerhalb, deshalb zieht die Meldung mit hinein.
+  const host = [...document.querySelectorAll("dialog[open]")].pop() ?? document.body; if (t.parentNode !== host) host.append(t);
   t.textContent = text; t.classList.add("on"); clearTimeout(timer); timer = window.setTimeout(() => t!.classList.remove("on"), 3200);
 }
 
 export function dialog(title: string, ...body: Kid[]): HTMLDialogElement {
   const d = h("dialog", { "aria-label": title }, h("header", null, h("h2", null, title), h("button", { type: "button", class: "ico", "aria-label": "Schließen", onclick: () => d.close() }, icon("close"))), ...body);
-  d.addEventListener("close", () => d.remove());
+  d.addEventListener("close", () => { const t = d.querySelector("#toast"); if (t) document.body.append(t); d.remove(); });
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
   document.body.append(d); d.showModal(); return d;
 }

@@ -183,7 +183,21 @@ export const PROPS: PropDef[] = [
 PROPS.find((p) => p.id === "grave")!.draw = (c) => { c.save(); c.scale(0.5, 1); lump(c, 0, 0.16, 0.78, 4, 12, 0.12); c.restore(); ink(c, "#7a5b3e", 0.035); const g = rng(2), l: number[] = []; for (let i = 0; i < 9; i++) { const x = (g() - 0.5) * 0.4, y = (g() - 0.2) * 0.9; l.push(x, y, x + 0.1, y + 0.02); } line(c, l, 0.022, "#523a25"); box(c, -0.3, -0.92, 0.6, 0.24, 0.08); ink(c, S1, 0.04); line(c, [-0.17, -0.8, 0.17, -0.8], 0.02, S3); };
 
 const byId = new Map(PROPS.map((p) => [p.id, p]));
-export const prop = (id: string): PropDef | undefined => byId.get(id);
+/** Eigene Elemente, geladen aus dem Browserspeicher. */
+const own = new Map<string, PropDef>();
+const missing = new Map<string, PropDef>();
+export const isOwn = (id: string) => id.startsWith("u-");
+/** Fehlt ein eigenes Element auf diesem Gerät, bleibt ein sichtbarer Platzhalter stehen statt eines Lochs. */
+export const prop = (id: string): PropDef | undefined => byId.get(id) ?? own.get(id) ?? (isOwn(id) ? placeholder(id) : undefined);
+export const allProps = (): PropDef[] => [...PROPS, ...own.values()];
+function placeholder(id: string): PropDef {
+  let d = missing.get(id);
+  if (!d) missing.set(id, (d = P(id, "Fehlendes Element", "Gegenstände", "objects", 1, 1, 0, (c) => { c.setLineDash([0.12, 0.08]); box(c, -0.45, -0.45, 0.9, 0.9, 0.06); ink(c, "rgba(255,255,255,.55)", 0.04, RED); c.setLineDash([]); c.font = "700 0.6px 'Alegreya Sans', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = RED; c.fillText("?", 0, 0.03); })));
+  return d;
+}
+export function setOwn(d: PropDef) { own.set(d.id, d); forget(d.id); }
+export function dropOwn(id: string) { own.delete(id); forget(id); }
+function forget(id: string) { for (const k of cache.keys()) if (k.startsWith(id + "|")) cache.delete(k); }
 
 export interface Sprite { img: HTMLCanvasElement; shadow: HTMLCanvasElement | null; w: number; h: number }
 const PAD = 0.12;
@@ -192,13 +206,13 @@ const cache = new Map<string, Sprite>();
 /** Gerastertes Element samt Silhouette für den Schatten, je Auflösungsstufe einmal erzeugt. */
 export function sprite(d: PropDef, ppc: number): Sprite {
   const lod = ppc <= 40 ? 40 : ppc <= 80 ? 80 : ppc <= 160 ? 160 : 240;
-  const key = d.id + lod;
+  const key = d.id + "|" + lod;
   let s = cache.get(key);
   if (s) return s;
   const w = d.w + PAD * 2, h = d.h + PAD * 2;
   const mk = () => { const c = document.createElement("canvas"); c.width = Math.ceil(w * lod); c.height = Math.ceil(h * lod); return c; };
   const img = mk(), c = img.getContext("2d")!;
-  c.setTransform(lod, 0, 0, lod, (w / 2) * lod, (h / 2) * lod); d.draw(c);
+  c.imageSmoothingQuality = "high"; c.setTransform(lod, 0, 0, lod, (w / 2) * lod, (h / 2) * lod); d.draw(c);
   let shadow: HTMLCanvasElement | null = null;
   if (d.tall) {
     shadow = mk(); const q = shadow.getContext("2d")!;

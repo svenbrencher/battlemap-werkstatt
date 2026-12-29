@@ -29,11 +29,14 @@ export interface Item {
 
 export interface Grid { kind: GridKind; cols: number; rows: number; show: boolean }
 
+export type MapStyle = "paint" | "parchment" | "moon" | "grim";
+
 export interface MapDoc {
   version: 1;
   id: string; name: string; preset: string; created: number; updated: number;
   grid: Grid;
   base: TerrainId;
+  style?: MapStyle;
   ground: GroundOp[];
   walls: Wall[];
   doors: Door[];

@@ -1,8 +1,10 @@
+import { isFav, sets, toggleFav } from "./assets";
 import { Editor, type Settings, type Tool } from "./editor";
 import { openExport } from "./exporting";
 import { PRESETS } from "./presets";
-import { CATEGORIES, prop, PROPS, sprite, type Category, type PropDef } from "./props";
-import { WALLS } from "./render";
+import { allProps, CATEGORIES, prop, sprite, type Category, type PropDef } from "./props";
+import { STYLES, WALLS } from "./render";
+import { openImport, openSet } from "./sheet";
 import { thumbnail } from "./start";
 import { saveMap } from "./store";
 import { terrain, TERRAINS, texture } from "./textures";
@@ -15,7 +17,7 @@ const DOORS: [DoorKind, string][] = [["door", "Tür"], ["double", "Doppeltür"],
 export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const pre = PRESETS.find((p) => p.id === doc.preset) ?? PRESETS[0];
   const set: Settings = { tool: "select", paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, door: "door", stamp: null, snap: doc.grid.kind !== "none" };
-  let cat: Category | "Alle" = pre.cat, query = "", saveTimer = 0, dirty = false;
+  let cat: Category | "Alle" | "Favoriten" | "Eigene" = pre.cat, query = "", saveTimer = 0, dirty = false;
 
   const canvas = h("canvas", { id: "map", tabIndex: 0, "aria-label": "Karte" });
   const panel = h("section", { class: "panel", "aria-label": "Werkzeugoptionen" });
@@ -32,6 +34,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
 
   const ed = new Editor(canvas, doc, set);
   ed.toast = toast;
+  ed.onGrab = () => pickTool("select", true);
   ed.onChange = () => { dirty = true; clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1200); };
   ed.onUI = refresh;
   let failed = false;
@@ -46,9 +49,9 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   dirty = true; saveTimer = window.setTimeout(save, 600);
   void navigator.storage?.persist?.();
 
-  function pickTool(t: Tool) {
+  function pickTool(t: Tool, keep = false) {
     set.tool = t; if (t !== "library") set.stamp = null;
-    if (t !== "select" && t !== "layers") ed.sel = null;
+    if (!keep && t !== "select" && t !== "layers") ed.sel = null;
     refresh(); panelView(); panel.scrollTo(0, 0); ed.draw();
   }
 
@@ -69,6 +72,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       if (i.layer === "creatures") kids.push(h("input", { type: "text", value: i.label ?? "", placeholder: d.name, "aria-label": "Beschriftung", maxLength: 24, onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); (e.target as HTMLElement).blur(); if (ed.doc.items.some((x) => x.id === i.id)) ed.updateItem(i.id, { label: v || undefined }); } }));
       else kids.push(h("strong", null, d.name));
       kids.push(b("rotate", "Um 45 Grad drehen", () => ed.updateItem(i.id, { rot: i.rot + Math.PI / 4 })), b("flip", "Spiegeln", () => ed.updateItem(i.id, { flip: !i.flip })), b("front", "Nach vorn holen", () => ed.order(true)), b("copy", "Duplizieren", () => ed.duplicate()));
+      const star = b("star", isFav(d.id) ? "Aus den Favoriten nehmen" : "Zu den Favoriten", () => { toggleFav(d.id); drawActions(); if (set.tool === "library" && cat === "Favoriten") repaint(); }); star.setAttribute("aria-pressed", String(isFav(d.id))); kids.push(star);
     } else if (s.type === "door") {
       const d = o as Door;
       kids.push(pickOf("Türart", DOORS, d.kind, (k) => ed.updateDoor(d.id, { kind: k })));
@@ -107,21 +111,29 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     if (set.tool === "library") {
       const search = h("input", { type: "search", placeholder: "Elemente suchen", "aria-label": "Elemente suchen", value: query, oninput: () => { query = search.value; grid.replaceChildren(...found()); } });
       const grid = tiles(...found());
-      kids.push(h("div", { class: "opts lib" }, search, h("div", { class: "chips", role: "group", "aria-label": "Kategorie" }, (["Alle", ...CATEGORIES] as const).map((c) => h("button", { type: "button", "aria-pressed": String(c === cat && !query), onclick: () => { cat = c; query = ""; panelView(); } }, c)))), grid);
+      kids.push(h("div", { class: "opts lib" }, search, h("div", { class: "chips", role: "group", "aria-label": "Kategorie" }, (["Alle", "Favoriten", "Eigene", ...CATEGORIES] as const).map((c) => h("button", { type: "button", "aria-pressed": String(c === cat && !query), onclick: () => { cat = c; query = ""; panelView(); } }, c)))), grid);
     }
     if (set.tool === "layers") {
       kids.push(h("ul", { class: "layers" }, LAYERS.map((l) => { const s = ed.doc.layers[l.id], put = (p: Partial<typeof s>) => { ed.sel = null; ed.patch({ layers: { ...ed.doc.layers, [l.id]: { ...s, ...p } } }); };
         return h("li", { class: s.visible ? "" : "off" }, h("span", null, h("strong", null, l.name), h("small", null, l.hint)),
           h("button", { type: "button", class: "ico", "aria-pressed": String(!s.visible), "aria-label": `${l.name} ${s.visible ? "ausblenden" : "einblenden"}`, onclick: () => put({ visible: !s.visible }) }, icon(s.visible ? "eye" : "eyeoff")),
           h("button", { type: "button", class: "ico", "aria-pressed": String(s.locked), "aria-label": `${l.name} ${s.locked ? "entsperren" : "sperren"}`, onclick: () => put({ locked: !s.locked }) }, icon(s.locked ? "lock" : "unlock"))); })));
+      kids.push(h("div", { class: "field" }, h("span", null, "Kartenstil"), h("div", { class: "styles", role: "group", "aria-label": "Kartenstil" }, STYLES.map((x) => h("button", { type: "button", "aria-pressed": String((ed.doc.style ?? "paint") === x.id), onclick: () => ed.patch({ style: x.id }) }, x.name)))));
       if (ed.doc.grid.kind !== "none") kids.push(h("label", { class: "check" }, h("input", { type: "checkbox", checked: ed.doc.grid.show, onchange: (e: Event) => ed.patch({ grid: { ...ed.doc.grid, show: (e.target as HTMLInputElement).checked } }) }), h("span", null, "Raster anzeigen")));
     }
     panel.replaceChildren(...(kids.filter(Boolean) as Node[]));
   }
 
-  const found = () => {
-    const q = query.trim().toLowerCase(), l = PROPS.filter((p) => (q ? p.name.toLowerCase().includes(q) : cat === "Alle" || p.cat === cat));
-    return l.length ? l.map(propTile) : [h("p", { class: "hint" }, `Kein Element heißt „${query}“.`)];
+  const add = () => h("button", { type: "button", class: "tile add", onclick: () => openImport(() => { cat = "Eigene"; query = ""; if (set.tool === "library") panelView(); }) }, icon("plus"), "Importieren");
+  const found = (): HTMLElement[] => {
+    const q = query.trim().toLowerCase();
+    if (q) { const l = allProps().filter((p) => p.name.toLowerCase().includes(q)); return l.length ? l.map(propTile) : [h("p", { class: "hint" }, `Kein Element heißt „${query}“.`)]; }
+    if (cat === "Eigene") {
+      const s = sets();
+      return [add(), ...(s.length ? s.flatMap((x) => [h("div", { class: "set" }, h("strong", null, x.name), h("button", { type: "button", class: "ico", "aria-label": `Set ${x.name} bearbeiten`, onclick: () => openSet(x.id, () => { panelView(); ed.draw(); drawActions(); }) }, icon("edit"))), ...x.list.map((a) => propTile(prop(a.id)!))]) : [h("p", { class: "hint" }, "Hier landen Deine importierten Elemente.")])];
+    }
+    if (cat === "Favoriten") { const l = allProps().filter((p) => isFav(p.id)); return l.length ? l.map(propTile) : [h("p", { class: "hint" }, "Noch leer. Wähle ein Element auf der Karte und tippe auf den Stern.")]; }
+    return [...allProps().filter((p) => cat === "Alle" || p.cat === cat).map(propTile), add()];
   };
 
   function preview(p: PropDef): HTMLCanvasElement {
@@ -153,7 +165,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     b.addEventListener("click", () => {
       if (dragged) { dragged = false; return; }
       set.stamp = set.stamp === p.id ? null : p.id; ed.sel = null; panel.querySelectorAll(".prop").forEach((q) => q.setAttribute("aria-pressed", String(q === b && !!set.stamp))); refresh(); ed.draw();
-      if (set.stamp) toast(`Tippe auf die Karte, um „${p.name}“ zu setzen.`);
+      if (set.stamp) toast(`Tippe auf die Karte, um „${p.name}“ zu setzen. Noch einmal darauf tippen wählt es aus.`);
     });
     return b;
   }

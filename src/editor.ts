@@ -36,6 +36,8 @@ export class Editor {
   onUI: () => void = () => {};
   onChange: () => void = () => {};
   toast: (t: string) => void = () => {};
+  /** Das gerade gesetzte Element wurde noch einmal angetippt: weiter mit dem Auswahlwerkzeug. */
+  onGrab: () => void = () => {};
 
   private past: MapDoc[] = [];
   private future: MapDoc[] = [];
@@ -55,6 +57,7 @@ export class Editor {
   private live: MapDoc | null = null;
   private stop = new AbortController();
   private fitted = false;
+  private lastPlaced: string | null = null;
   private table: CanvasPattern | null = null;
 
   constructor(public canvas: HTMLCanvasElement, doc: MapDoc, settings: Settings) {
@@ -98,7 +101,7 @@ export class Editor {
   patch(p: Partial<MapDoc>) { this.doc = { ...this.doc, ...p, updated: Date.now() }; this.onChange(); this.onUI(); this.draw(); }
   private step(from: MapDoc[], to: MapDoc[]) {
     const d = from.pop(); if (!d) return;
-    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid });
+    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid, style: this.doc.style });
   }
   undo() { this.step(this.past, this.future); }
   redo() { this.step(this.future, this.past); }
@@ -147,7 +150,7 @@ export class Editor {
     this.ghost = over ? this.makeItem(def, p) : null; this.draw(); return over;
   }
   dragEnd(drop: boolean) { const g = this.ghost; this.ghost = null; if (drop && g) this.place(g); this.draw(); }
-  place(i: Item) { if (!this.usable(i.layer)) return; this.sel = { type: "item", id: i.id }; this.commit({ ...this.doc, items: [...this.doc.items, i] }); }
+  place(i: Item) { if (!this.usable(i.layer)) return; this.lastPlaced = i.id; this.sel = { type: "item", id: i.id }; this.commit({ ...this.doc, items: [...this.doc.items, i] }); }
 
   /* ---------- Kamera ---------- */
 
@@ -191,14 +194,18 @@ export class Editor {
     return { rot: at(0, -hh - off), scale: at(hw + 8 / this.view.z, hh + 8 / this.view.z) };
   }
   private free(l: LayerId) { return this.doc.layers[l].visible && !this.doc.layers[l].locked; }
+  private over(id: string, p: Pt): boolean {
+    const i = this.doc.items.find((x) => x.id === id), d = i && prop(i.def), tol = 14 / this.view.z; if (!i || !d) return false;
+    const dx = p[0] - i.x, dy = p[1] - i.y, c = Math.cos(-i.rot), s = Math.sin(-i.rot);
+    return Math.abs(dx * c - dy * s) <= Math.max((d.w / 2) * i.s, tol) && Math.abs(dx * s + dy * c) <= Math.max((d.h / 2) * i.s, tol);
+  }
   private pick(p: Pt): Selection {
     const tol = 14 / this.view.z;
     const items = (l: LayerId) => {
       if (!this.free(l)) return null;
       for (let n = this.doc.items.length - 1; n >= 0; n--) {
-        const i = this.doc.items[n], d = prop(i.def); if (i.layer !== l || !d) continue;
-        const dx = p[0] - i.x, dy = p[1] - i.y, c = Math.cos(-i.rot), s = Math.sin(-i.rot);
-        if (Math.abs(dx * c - dy * s) <= Math.max((d.w / 2) * i.s, tol) && Math.abs(dx * s + dy * c) <= Math.max((d.h / 2) * i.s, tol)) return { type: "item" as const, id: i.id };
+        const i = this.doc.items[n];
+        if (i.layer === l && this.over(i.id, p)) return { type: "item" as const, id: i.id };
       }
       return null;
     };
@@ -272,6 +279,13 @@ export class Editor {
       if (near(h.scale)) { this.g = { k: "scale", orig: i, d0: Math.hypot(p[0] - i.x, p[1] - i.y) }; return; }
     }
     const stamping = (this.set.tool === "library" && this.set.stamp) || this.set.tool === "door";
+    // Beim Stempeln greift ein Tipp nur das zuletzt gesetzte Element. Alles andere bleibt Ablagefläche,
+    // sonst ließe sich kein Krug auf einen Tisch stellen.
+    const fresh = this.set.tool === "library" && this.lastPlaced && this.free((this.doc.items.find((i) => i.id === this.lastPlaced) ?? { layer: "ground" as LayerId }).layer) && this.over(this.lastPlaced, p);
+    if (fresh) {
+      this.sel = { type: "item", id: this.lastPlaced! }; this.g = { k: "move", start: p, orig: this.selected()!, moved: false };
+      this.set.stamp = null; this.lastPlaced = null; this.onGrab(); return;
+    }
     const s = stamping ? null : this.pick(p);
     if (!s) { this.g = { k: "pan", x, y, moved: false, tap: true }; return; }
     this.sel = s; this.g = { k: "move", start: p, orig: this.selected()!, moved: false }; this.onUI();

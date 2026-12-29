@@ -1,3 +1,4 @@
+import { parseAssets, saveAssets } from "./assets";
 import { createMap, PRESETS, SIZES } from "./presets";
 import { renderMap } from "./render";
 import { deleteMap, listMaps, parseMap, saveMap, type Saved } from "./store";
@@ -75,7 +76,12 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
   const pick = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async () => {
     const f = pick.files?.[0]; pick.value = ""; if (!f) return;
     try {
-      const doc = parseMap(await f.text()), old = (await listMaps().catch(() => [])).find((m) => m.id === doc.id);
+      const text = await f.text(); let raw: { kind?: string; assets?: unknown } = {}; try { raw = JSON.parse(text); } catch { /* parseMap meldet den Fehler */ }
+      const extra = parseAssets(raw?.assets);
+      if (raw?.kind === "battleset") { if (!extra.length) throw new Error("In dieser Set-Datei sind keine lesbaren Elemente."); await saveAssets(extra); toast(`${extra.length} Elemente aus „${extra[0].setName}“ sind jetzt in Deiner Bibliothek.`); return; }
+      const doc = parseMap(text); delete (doc as { assets?: unknown }).assets;
+      if (extra.length) await saveAssets(extra);
+      const old = (await listMaps().catch(() => [])).find((m) => m.id === doc.id);
       const go = async () => { await saveMap({ id: doc.id, name: doc.name, updated: doc.updated, doc, thumb: thumbnail(doc) }).catch(() => {}); open(doc); };
       if (!old || old.updated <= doc.updated) return go();
       const d = dialog("Ältere Fassung öffnen", h("p", null, `Auf diesem Gerät liegt eine neuere Fassung von „${doc.name}“. Die Datei würde sie ersetzen.`), h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: () => { d.close(); go(); } }, "Neuere Fassung ersetzen"), h("button", { type: "button", onclick: () => d.close() }, "Neuere behalten")));
@@ -83,7 +89,7 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
   } });
 
   root.replaceChildren(h("main", { class: "start" },
-    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("button", { type: "button", onclick: () => pick.click() }, "Kartendatei öffnen"), pick),
+    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen"), pick),
     saved, h("section", null, h("h2", null, "Neue Karte"), h("div", { class: "bench" }, sheets, form))));
   return () => { alive = false; };
 }

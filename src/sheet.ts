@@ -1,0 +1,190 @@
+import { assets, removeAsset, saveAssets, type Asset } from "./assets";
+import { CATEGORIES, PROPS, type Category } from "./props";
+import { sheetPrompt, THEMES } from "./prompts";
+import { cutout, extract, findBackdrop, segment, type Backdrop, type Edits, type Part, type Pixels, type Segments } from "./slice";
+import { listMaps } from "./store";
+import { uid } from "./types";
+import { deliver, dialog, h, icon, segmented, slug, toast } from "./ui";
+
+/** Größere Vorlagen verkleinern: iPhone und iPad haben für Bilddaten wenig Spielraum. */
+const MAX_AREA = 6_000_000, MAX_SPRITE = 640;
+
+const memo = { theme: THEMES[0].name, text: THEMES[0].items.join("\n") };
+try { Object.assign(memo, JSON.parse(localStorage.getItem("prompt") ?? "{}")); } catch { /* Vorgabe genügt */ }
+const remember = () => { try { localStorage.setItem("prompt", JSON.stringify(memo)); } catch { /* privates Fenster */ } };
+const lines = () => memo.text.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 16);
+
+const KEYS: [RegExp, Category, number][] = [
+  [/amboss|feuer/, "Gegenstände", 1],
+  [/zelt/, "Gegenstände", 3], [/boot|kahn/, "Gegenstände", 3], [/kran/, "Bauteile", 3], [/ritual|kreis aus/, "Bauteile", 3], [/sarkophag|sarg|altar/, "Bauteile", 2], [/säule|grabstein|statue|wegweiser|ofen/, "Bauteile", 1],
+  [/baum(?!stumpf)|stamm/, "Natur", 3], [/fels|busch|stumpf|pflanze|pilz|farn/, "Natur", 1], [/teppich|fell/, "Möbel", 2], [/lang\w* .*tisch|theke|tafel/, "Möbel", 3], [/tisch|werkbank|bank|regal|bett/, "Möbel", 2], [/stuhl|hocker/, "Möbel", 0.75], [/schrank|thron/, "Möbel", 1],
+  [/kiste|truhe|fass|sack|kessel|käfig|puppe|bottich|amboss|blasebalg|feuer|kiste|haufen|schwein|ständer|stapel|rolle\b|netz/, "Gegenstände", 1], [/karren|wagen/, "Gegenstände", 2], [/leuchter|laterne|kugel|buch|bücher|urne|laute|mörser|schriftrolle|barren|schild|globus|rucksack|tau\b|anker|schwert/, "Gegenstände", 0.5],
+];
+/** Schätzt Kategorie und Länge aus dem Namen; beides bleibt änderbar. */
+export function guess(name: string): { cat: Category; size: number } {
+  const n = name.toLowerCase(), p = PROPS.find((q) => q.name.toLowerCase() === n); if (p) return { cat: p.cat, size: Math.max(p.w, p.h) };
+  const k = KEYS.find(([r]) => r.test(n)); return k ? { cat: k[1], size: k[2] } : { cat: "Gegenstände", size: 1 };
+}
+
+const toCanvas = (p: Pixels) => { const c = h("canvas", { width: p.w, height: p.h }); c.getContext("2d")!.putImageData(new ImageData(p.data as Uint8ClampedArray<ArrayBuffer>, p.w, p.h), 0, 0); return c; };
+function encode(p: Pixels): string {
+  const c = toCanvas(p), k = Math.min(1, MAX_SPRITE / Math.max(p.w, p.h)); if (k === 1) return c.toDataURL("image/png");
+  const s = h("canvas", { width: Math.max(1, Math.round(p.w * k)), height: Math.max(1, Math.round(p.h * k)) }), x = s.getContext("2d")!; x.imageSmoothingQuality = "high"; x.drawImage(c, 0, 0, s.width, s.height); return s.toDataURL("image/png");
+}
+
+async function readImage(file: Blob): Promise<Pixels> {
+  const url = URL.createObjectURL(file), img = new Image();
+  try {
+    img.src = url; await img.decode();
+    const k = Math.min(1, Math.sqrt(MAX_AREA / (img.naturalWidth * img.naturalHeight))), w = Math.max(1, Math.round(img.naturalWidth * k)), hh = Math.max(1, Math.round(img.naturalHeight * k));
+    const c = h("canvas", { width: w, height: hh }), x = c.getContext("2d", { willReadFrequently: true })!; x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, w, hh);
+    const d = x.getImageData(0, 0, w, hh); c.width = c.height = 0; return { w, h: hh, data: d.data };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/** Drei Schritte: Prompt und Bild, Zuschnitt prüfen, benennen. */
+export function openImport(done: (set: string) => void) {
+  const body = h("div", { class: "stack" }), d = dialog("Elemente importieren", body); d.classList.add("wide");
+  const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: () => { const f = file.files?.[0]; file.value = ""; if (f) void load(f); } });
+  d.append(file);
+  d.addEventListener("dragover", (e) => e.preventDefault());
+  d.addEventListener("drop", (e) => { e.preventDefault(); const f = [...(e.dataTransfer?.files ?? [])].find((x) => x.type.startsWith("image/")); if (f) void load(f); });
+  d.addEventListener("paste", (e) => { const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith("image/")); if (f) { e.preventDefault(); void load(f); } });
+
+  async function load(f: Blob) {
+    body.replaceChildren(h("p", null, "Das Bild wird zerlegt …")); await new Promise((r) => setTimeout(r, 40));
+    try { stepCut(await readImage(f)); } catch { toast("Dieses Bild lässt sich nicht lesen. Nimm PNG, JPG oder WebP."); stepSource(); }
+  }
+
+  function stepSource() {
+    const out = h("p", { class: "prompt" }), count = h("small", null);
+    const show = () => { const l = lines(); out.textContent = sheetPrompt(l.length ? l : THEMES[0].items); count.textContent = l.length > 12 ? `${l.length} Objekte. Ab 13 werden sie klein und ungenau.` : `${l.length} Objekte, höchstens 12 sind sinnvoll.`; };
+    const area = h("textarea", { rows: 7, value: memo.text, "aria-label": "Objekte, eines pro Zeile", oninput: () => { memo.text = area.value; remember(); show(); } });
+    show();
+    body.replaceChildren(
+      h("div", { class: "two" },
+        h("section", { class: "stack" }, h("h3", null, "Bild importieren"),
+          h("p", { class: "hint" }, "Ein Bild mit mehreren Objekten auf einfarbigem oder transparentem Grund. Die Werkstatt stellt sie frei und trennt sie."),
+          h("button", { type: "button", class: "main big", onclick: () => file.click() }, "Bild wählen"),
+          h("p", { class: "hint" }, "Am Mac geht auch Hineinziehen oder Einfügen mit ⌘V.")),
+        h("section", { class: "stack" }, h("h3", null, "Neues Set in Firefly erzeugen"),
+          h("label", { class: "field" }, h("span", null, "Thema"), h("select", { onchange: (e: Event) => { const t = THEMES.find((x) => x.name === (e.target as HTMLSelectElement).value)!; memo.theme = t.name; memo.text = t.items.join("\n"); area.value = memo.text; remember(); show(); } }, THEMES.map((t) => h("option", { value: t.name, selected: t.name === memo.theme }, t.name)))),
+          h("label", { class: "field" }, h("span", null, "Objekte, eines pro Zeile"), area, count),
+          out,
+          h("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(out.textContent!); toast("Prompt kopiert. In Firefly Seitenverhältnis 1:1 einstellen."); } catch { getSelection()?.selectAllChildren(out); toast("Kopieren ist gesperrt. Der Prompt ist markiert, kopiere ihn von Hand."); } } }, "Prompt kopieren"))));
+  }
+
+  function stepCut(src: Pixels) {
+    const bg: Backdrop = findBackdrop(src), edits: Edits = { cuts: [], merges: [], whole: false };
+    let strength = 0.5, shadow = true, mode: "tap" | "cut" = "tap", cut!: Pixels, seg!: Segments, sheet!: HTMLCanvasElement, picked = new Set<number>(), off: [number, number][] = [], drag: [number, number, number, number] | null = null;
+    const history: string[] = [];
+    const view = h("canvas", { class: "sheetview", "aria-label": "Erkannte Elemente" }), bar = h("div", { class: "row tight" }), foot = h("div", { class: "row" });
+    const at = (x: number, y: number) => seg.labels[Math.min(seg.lh - 1, Math.max(0, Math.floor(y / seg.f))) * seg.lw + Math.min(seg.lw - 1, Math.max(0, Math.floor(x / seg.f)))];
+    /** Ein Punkt, der sicher auf dem Element liegt; die Mitte könnte im Loch eines Rings landen. */
+    const anchor = (p: Part): [number, number] => { let best: [number, number] = [p.x0, p.y0], bd = Infinity; const cx = (p.x0 + p.x1) / 2, cy = (p.y0 + p.y1) / 2; for (let y = p.y0 + seg.f / 2; y < p.y1; y += seg.f) for (let x = p.x0 + seg.f / 2; x < p.x1; x += seg.f) if (at(x, y) === p.id) { const q = (x - cx) ** 2 + (y - cy) ** 2; if (q < bd) { bd = q; best = [x, y]; } } return best; };
+    const skipped = () => new Set(off.map(([x, y]) => at(x, y)));
+    const kept = () => { const s = skipped(); return seg.parts.filter((p) => !s.has(p.id)); };
+    const mark = () => history.push(JSON.stringify({ e: edits, off }));
+    const label = () => { seg = segment(cut, edits); picked = new Set(); paint(); };
+    const recut = () => { cut = cutout(src, bg, strength, shadow); sheet = toCanvas(cut); label(); };
+
+    function paint() {
+      const k = Math.min(1, 1100 / Math.max(src.w, src.h)); view.width = Math.round(src.w * k); view.height = Math.round(src.h * k);
+      const c = view.getContext("2d")!, skip = skipped(); c.imageSmoothingQuality = "high";
+      c.fillStyle = "#d8dcd6"; c.fillRect(0, 0, view.width, view.height); c.fillStyle = "#bcc5c0"; for (let y = 0; y < view.height; y += 14) for (let x = (y / 14) % 2 ? 14 : 0; x < view.width; x += 28) c.fillRect(x, y, 14, 14);
+      c.drawImage(sheet, 0, 0, view.width, view.height);
+      let n = 0;
+      for (const p of seg.parts) {
+        const x = p.x0 * k, y = p.y0 * k, w = (p.x1 - p.x0) * k, hh = (p.y1 - p.y0) * k, s = skip.has(p.id), sel = picked.has(p.id);
+        if (s) { c.fillStyle = "rgba(216,220,214,.78)"; c.fillRect(x, y, w, hh); }
+        c.setLineDash(s ? [6, 6] : []); c.lineWidth = sel ? 6 : 3; c.strokeStyle = s ? "#7d8a88" : sel ? "#c97a00" : "#17606c"; c.strokeRect(x, y, w, hh); c.setLineDash([]);
+        if (sel) { c.fillStyle = "rgba(255,209,92,.25)"; c.fillRect(x, y, w, hh); }
+        if (!s) { c.fillStyle = sel ? "#c97a00" : "#17606c"; c.fillRect(x, y, 34, 28); c.fillStyle = "#fff"; c.font = "700 20px 'Alegreya Sans', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(++n), x + 17, y + 15); }
+      }
+      c.lineWidth = 4; c.strokeStyle = "#c02a20"; c.setLineDash([10, 7]); for (const l of [...edits.cuts, ...(drag ? [drag] : [])]) { c.beginPath(); c.moveTo(l[0] * k, l[1] * k); c.lineTo(l[2] * k, l[3] * k); c.stroke(); } c.setLineDash([]);
+      controls();
+    }
+    function controls() {
+      // Beim Auswählen darf der Finger scrollen, beim Trennen zeichnet er.
+      view.style.touchAction = mode === "cut" ? "none" : "pan-y";
+      const n = kept().length, sel = seg.parts.filter((p) => picked.has(p.id)), skip = skipped(), allOff = sel.length > 0 && sel.every((p) => skip.has(p.id));
+      bar.replaceChildren(segmented("Werkzeug", [["tap", "Auswählen"], ["cut", "Trennen"]], mode, (v) => { mode = v; picked.clear(); paint(); }),
+        h("button", { type: "button", disabled: sel.length < 2, onclick: () => { mark(); edits.merges.push(sel.map(anchor)); label(); } }, "Zusammenfassen"),
+        h("button", { type: "button", disabled: !sel.length, onclick: () => { mark(); const pts = sel.map(anchor); if (allOff) { const ids = new Set(sel.map((p) => p.id)); off = off.filter(([x, y]) => !ids.has(at(x, y))); } else off.push(...pts); picked.clear(); paint(); } }, allOff ? "Übernehmen" : "Weglassen"),
+        h("button", { type: "button", disabled: !history.length, class: "ico", "aria-label": "Rückgängig", onclick: () => { const q = JSON.parse(history.pop()!); Object.assign(edits, q.e); off = q.off; label(); } }, icon("undo")));
+      foot.replaceChildren(h("button", { type: "button", class: "main", disabled: !n, onclick: () => next() }, n === 1 ? "Weiter mit 1 Element" : `Weiter mit ${n} Elementen`), h("button", { type: "button", onclick: stepSource }, "Anderes Bild"));
+    }
+    const pos = (e: PointerEvent): [number, number] => { const r = view.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * src.w, ((e.clientY - r.top) / r.height) * src.h]; };
+    view.addEventListener("pointerdown", (e) => { if (mode === "cut") { view.setPointerCapture(e.pointerId); const [x, y] = pos(e); drag = [x, y, x, y]; } });
+    view.addEventListener("pointermove", (e) => { if (drag) { const [x, y] = pos(e); drag = [drag[0], drag[1], x, y]; paint(); } });
+    view.addEventListener("pointercancel", () => { drag = null; paint(); });
+    view.addEventListener("pointerup", () => {
+      if (!drag) return; const l = drag; drag = null; if (Math.hypot(l[2] - l[0], l[3] - l[1]) < 12) { paint(); return; }
+      const before = seg.parts.length; mark(); edits.cuts.push(l); label();
+      if (seg.parts.length <= before) { const q = JSON.parse(history.pop()!); Object.assign(edits, q.e); label(); toast("Hier trennt sich nichts. Zieh die Linie ganz durch das Element."); }
+    });
+    view.addEventListener("click", (e) => {
+      if (mode !== "tap") return; const [x, y] = pos(e as PointerEvent);
+      const p = seg.parts.find((q) => q.id === at(x, y)) ?? seg.parts.filter((q) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1).sort((a, b) => a.area - b.area)[0];
+      if (p) picked.has(p.id) ? picked.delete(p.id) : picked.add(p.id); else picked.clear(); paint();
+    });
+    function next() {
+      const list = kept(), names = lines(), fit = list.length === names.length, now = Date.now(), set = uid(), title = fit ? memo.theme : "Eigenes Set";
+      const found = list.map((p, i): Asset => {
+        const px = extract(cut, seg, p), name = fit ? names[i] : `Element ${i + 1}`, g = guess(name), k = g.size / Math.max(px.w, px.h);
+        return { id: `u-${uid()}`, set, setName: title, name, cat: g.cat, w: px.w * k, h: px.h * k, src: encode(px), created: now + i };
+      });
+      stepName(found, true, fit ? "Die Namen stammen aus Deiner Objektliste, in Leserichtung. Prüfe kurz, ob sie passen." : "", () => { body.replaceChildren(...page); paint(); });
+    }
+    const wait = (f: () => void) => { let t = 0; return () => { clearTimeout(t); t = window.setTimeout(f, 180); }; }, later = wait(recut);
+    const page = [h("p", { class: "hint" }, "Tippe Elemente an, um sie zusammenzufassen oder wegzulassen. Mit „Trennen“ ziehst Du eine Linie zwischen zwei Teile."), bar, view,
+      h("div", { class: "opts wrap" },
+        ...(bg.mode === "alpha" ? [] : [h("label", { class: "range" }, h("span", null, "Hintergrund entfernen"), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(strength), oninput: (e: Event) => { strength = Number((e.target as HTMLInputElement).value); later(); } })),
+          h("label", { class: "check" }, h("input", { type: "checkbox", checked: shadow, onchange: (e: Event) => { shadow = (e.target as HTMLInputElement).checked; recut(); } }), h("span", null, "Weiche Schatten entfernen"))]),
+        h("label", { class: "check" }, h("input", { type: "checkbox", onchange: (e: Event) => { mark(); edits.whole = (e.target as HTMLInputElement).checked; label(); } }), h("span", null, "Alles ist ein einziges Element"))), foot];
+    body.replaceChildren(...page); recut();
+    if (!seg.parts.length) toast("Kein Element gefunden. Verschiebe den Regler oder nimm ein Bild mit einfarbigem Hintergrund.");
+  }
+
+  function stepName(list: Asset[], fresh: boolean, note: string, back: () => void) {
+    body.replaceChildren(...naming(list, fresh, note, async (l) => { await saveAssets(l); d.close(); toast(l.length === 1 ? "1 Element ist jetzt in Deiner Bibliothek." : `${l.length} Elemente sind jetzt in Deiner Bibliothek.`); done(l[0].set); }, h("button", { type: "button", onclick: back }, "Zurück")));
+  }
+  stepSource();
+}
+
+const SIZES = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
+function naming(list: Asset[], fresh: boolean, note: string, save: (l: Asset[]) => Promise<void>, ...more: HTMLElement[]): HTMLElement[] {
+  const draft = list.map((a) => ({ ...a })), gone = new Set<string>();
+  const cards = draft.map((a) => {
+    let own = !fresh;
+    const long = () => Math.max(a.w, a.h), sizes = () => (SIZES.some((s) => Math.abs(s - long()) < 0.01) ? SIZES : [...SIZES, long()].sort((x, y) => x - y));
+    const fill = () => { cat.value = a.cat; size.replaceChildren(...sizes().map((s) => h("option", { value: String(s), selected: Math.abs(s - long()) < 0.01 }, `${String(Math.round(s * 100) / 100).replace(".", ",")}`))); };
+    const scale = (s: number) => { const k = s / long(); a.w *= k; a.h *= k; };
+    const name = h("input", { type: "text", value: a.name, maxLength: 60, "aria-label": "Name", onchange: () => { a.name = name.value.trim() || a.name; name.value = a.name; if (!own) { const g = guess(a.name); a.cat = g.cat; scale(g.size); fill(); } } });
+    const cat = h("select", { "aria-label": "Kategorie", onchange: () => { a.cat = cat.value as Category; own = true; } }, CATEGORIES.map((c) => h("option", { value: c }, c)));
+    const size = h("select", { "aria-label": "Länge der längsten Seite", onchange: () => { scale(Number(size.value)); own = true; } });
+    fill();
+    const card: HTMLElement = h("li", null, h("img", { src: a.src, alt: "", draggable: false }), h("div", null, name, h("div", { class: "pair" }, cat, size)), h("button", { type: "button", class: "ico", "aria-label": `${a.name} entfernen`, onclick: () => { gone.has(a.id) ? gone.delete(a.id) : gone.add(a.id); card.classList.toggle("gone", gone.has(a.id)); } }, icon("trash")));
+    return card;
+  });
+  const title = h("input", { type: "text", value: list[0].setName, maxLength: 60, onchange: () => { title.value = title.value.trim() || list[0].setName; } });
+  const go = h("button", { type: "button", class: "main", onclick: async () => {
+    const l = draft.filter((a) => !gone.has(a.id)).map((a) => ({ ...a, setName: title.value.trim() || a.setName }));
+    if (fresh && !l.length) { toast("Alle Elemente sind entfernt. Behalte mindestens eines."); return; }
+    go.disabled = true;
+    try { if (!fresh) for (const id of gone) await removeAsset(id); await save(l); } catch { go.disabled = false; toast("Speichern klappt nicht. Vielleicht ist der Speicher voll oder die Werkstatt in einem anderen Tab offen."); }
+  } }, fresh ? "In die Bibliothek legen" : "Änderungen sichern");
+  return [h("label", { class: "field" }, h("span", null, "Name des Sets"), title), ...(note ? [h("p", { class: "hint" }, note)] : []), h("p", { class: "hint" }, "Die Zahl ist die Länge der längsten Seite in Feldern. Ein Feld entspricht 5 Fuß."), h("ul", { class: "names" }, cards), h("div", { class: "row" }, go, ...more)];
+}
+
+export function openSet(id: string, done: () => void) {
+  const list = [...assets.values()].filter((a) => a.set === id); if (!list.length) return;
+  const body = h("div", { class: "stack" }), d = dialog("Set bearbeiten", body); d.classList.add("wide");
+  body.append(...naming(list, false, "", async (l) => { await saveAssets(l); d.close(); done(); },
+    h("button", { type: "button", onclick: () => deliver(new Blob([JSON.stringify({ kind: "battleset", assets: list })], { type: "application/json" }), `${slug(list[0].setName)}.battleset.json`) }, "Set als Datei sichern"),
+    h("button", { type: "button", onclick: async () => {
+      const ids = new Set(list.map((a) => a.id)), used = (await listMaps().catch(() => [])).filter((m) => m.doc.items.some((i) => ids.has(i.def))).map((m) => `„${m.name}“`);
+      const q = dialog("Set löschen", h("p", null, `„${list[0].setName}“ mit ${list.length === 1 ? "einem Element" : `${list.length} Elementen`} wird von diesem Gerät gelöscht. ${used.length ? `Auf ${used.join(", ")} bleiben an diesen Stellen Platzhalter stehen.` : "Keine gespeicherte Karte verwendet es."}`),
+        h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: async () => { try { for (const x of ids) await removeAsset(x); } catch { toast("Löschen klappt gerade nicht."); return; } q.close(); d.close(); done(); } }, "Set löschen"), h("button", { type: "button", onclick: () => q.close() }, "Behalten")));
+    } }, "Set löschen")));
+}

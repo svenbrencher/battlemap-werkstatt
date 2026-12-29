@@ -1,3 +1,4 @@
+import { bundle } from "./assets";
 import { foundryScene } from "./foundry";
 import { worldSize } from "./grid";
 import { renderMap } from "./render";
@@ -59,8 +60,8 @@ export function openExport(doc: MapDoc) {
       check("creatures", "Kreaturen einzeichnen", "In Foundry nimmst Du dafür besser Tokens."),
       h("label", { class: "field" }, h("span", null, "Bildordner in Foundry"), h("input", { type: "text", value: store.folder, autocapitalize: "off", spellcheck: false, onchange: (e: Event) => { store.folder = (e.target as HTMLInputElement).value; try { localStorage.setItem("export", JSON.stringify(store)); } catch { /* privates Fenster */ } } }), h("small", null, "Relativ zum Datenordner „Data“")),
       ...(doc.doors.some((x) => x.kind === "secret") ? [h("p", { class: "hint" }, "Geheimtüren erscheinen im Bild als normale Wand.")] : []),
-      h("div", { class: "row" }, go, h("button", { type: "button", onclick: () => deliver(new Blob([JSON.stringify(doc)], { type: "application/json" }), `${slug(doc.name)}.battlemap.json`) }, "Kartendatei sichern")),
-      h("p", { class: "hint" }, "Mit der Kartendatei zeichnest Du auf einem anderen Gerät weiter."));
+      h("div", { class: "row" }, go, h("button", { type: "button", onclick: () => deliver(new Blob([bundle(doc)], { type: "application/json" }), `${slug(doc.name)}.battlemap.json`) }, "Kartendatei sichern")),
+      h("p", { class: "hint" }, "Mit der Kartendatei zeichnest Du auf einem anderen Gerät weiter. Eigene Elemente der Karte sind darin enthalten."));
   }
   draw();
 }

@@ -2,7 +2,7 @@ import { cellPoly, gridPath, worldSize } from "./grid";
 import { noise } from "./noise";
 import { prop, sprite } from "./props";
 import { pattern, TERRAINS, terrain } from "./textures";
-import type { Door, GroundOp, Item, MapDoc, Paint, Pt, TerrainId, Wall, WallStyle } from "./types";
+import type { Door, GroundOp, Item, MapDoc, MapStyle, Paint, Pt, TerrainId, Wall, WallStyle } from "./types";
 import { doorPose, segments, wallRuns, type DoorPose } from "./walls";
 
 type C = CanvasRenderingContext2D;
@@ -232,6 +232,21 @@ export function drawItem(c: C, it: Item, ppc: number, label = true) {
   }
 }
 
+/*
+ * Kartenstile liegen als Farbschichten über der fertigen Karte. Damit greifen sie auch bei
+ * importierten Bildern und ziehen Elemente aus verschiedenen Quellen optisch zusammen.
+ */
+export const STYLES: { id: MapStyle; name: string; steps: [GlobalCompositeOperation, string][] }[] = [
+  { id: "paint", name: "Gemalt", steps: [] },
+  { id: "parchment", name: "Pergament", steps: [["saturation", "hsl(0 0% 50%)"], ["screen", "#5a544b"], ["multiply", "#f0dcb0"]] },
+  { id: "moon", name: "Mondnacht", steps: [["saturation", "hsl(0 0% 50% / .6)"], ["multiply", "#7688b8"]] },
+  { id: "grim", name: "Düster", steps: [["saturation", "hsl(0 0% 50% / .5)"], ["multiply", "#b99a86"]] },
+];
+export function applyStyle(c: C, style: MapStyle | undefined, w: number, h: number) {
+  const s = STYLES.find((x) => x.id === style); if (!s?.steps.length) return;
+  c.save(); for (const [op, col] of s.steps) { c.globalCompositeOperation = op; c.fillStyle = col; c.fillRect(0, 0, w, h); } c.restore();
+}
+
 export interface SceneOptions { grid: boolean; secret: boolean; static: boolean; objects: boolean; creatures: boolean }
 
 /** Alles über dem Untergrund, in Weltkoordinaten. */
@@ -244,6 +259,8 @@ export function drawScene(c: C, doc: MapDoc, o: SceneOptions, view: Box, ppc: nu
   const seen = (i: Item) => { const d = prop(i.def); if (!d) return false; const r = Math.hypot(d.w, d.h) * i.s * 0.6 + 0.4; return hits([i.x - r, i.y - r, i.x + r, i.y + r], view); };
   if (o.static) { drawWalls(c, doc.walls, doc.doors, { secret: o.secret }); for (const i of doc.items) if (i.layer === "static" && seen(i)) drawItem(c, i, ppc); }
   if (o.objects) for (const i of doc.items) if (i.layer === "objects" && seen(i)) drawItem(c, i, ppc);
+  // Kreaturen bleiben ungefärbt, damit sie in jedem Stil gut zu erkennen sind
+  const { w, h } = worldSize(doc.grid); applyStyle(c, doc.style, w, h);
   if (o.creatures) for (const i of doc.items) if (i.layer === "creatures" && seen(i)) drawItem(c, i, ppc);
 }
 

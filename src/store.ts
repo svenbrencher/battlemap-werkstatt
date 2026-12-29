@@ -1,4 +1,5 @@
-import { PROPS } from "./props";
+import type { Asset } from "./assets";
+import { isOwn, PROPS } from "./props";
 import { TERRAINS } from "./textures";
 import type { MapDoc } from "./types";
 
@@ -7,19 +8,31 @@ export interface Saved { id: string; name: string; updated: number; doc: MapDoc;
 let dbp: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
   return (dbp ??= new Promise((ok, no) => {
-    const r = indexedDB.open("battlemap-werkstatt", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("maps", { keyPath: "id" });
-    r.onsuccess = () => ok(r.result);
+    const r = indexedDB.open("battlemap-werkstatt", 2);
+    r.onupgradeneeded = () => { for (const s of ["maps", "assets"]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: "id" }); };
+    r.onsuccess = () => {
+      // Ein zweiter, neuerer Tab darf die Datenbank aktualisieren, statt an diesem hier hängen zu bleiben
+      r.result.onversionchange = () => { r.result.close(); dbp = null; };
+      ok(r.result);
+    };
+    r.onblocked = () => no(new Error("Die Werkstatt ist noch in einem anderen Tab offen."));
     r.onerror = () => { dbp = null; no(r.error); };
   }));
 }
-async function tx<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const t = (await db()).transaction("maps", mode), r = f(t.objectStore("maps"));
+async function tx<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>, name = "maps"): Promise<T> {
+  const t = (await db()).transaction(name, mode), r = f(t.objectStore(name));
   return new Promise((ok, no) => { t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error ?? r.error); });
 }
 export const listMaps = async () => (await tx<Saved[]>("readonly", (s) => s.getAll())).sort((a, b) => b.updated - a.updated);
 export const saveMap = (m: Saved) => tx("readwrite", (s) => s.put(m));
 export const deleteMap = (id: string) => tx("readwrite", (s) => s.delete(id));
+
+export const listAssets = () => tx<Asset[]>("readonly", (s) => s.getAll(), "assets");
+export const deleteAsset = (id: string) => tx("readwrite", (s) => s.delete(id), "assets");
+/** Alle oder keines: ein halbes Set wäre schwer zu bemerken. */
+export async function putAssets(list: Asset[]) {
+  if (list.length) await tx("readwrite", (s) => list.map((a) => s.put(a))[list.length - 1], "assets");
+}
 
 /** Prüft eine Kartendatei gründlich genug, dass eine kaputte Datei den Editor nicht blockiert. */
 export function parseMap(text: string): MapDoc {
@@ -38,6 +51,7 @@ export function parseMap(text: string): MapDoc {
     && Array.isArray(d.items) && d.items.every((i) => num(i.x, i.y, i.s, i.rot))
     && d.layers && (["ground", "static", "objects", "creatures"] as const).every((l) => d.layers[l]);
   if (!ok) throw bad();
-  d.items = d.items.filter((i) => defs.has(i.def));
+  if (d.style && !["paint", "parchment", "moon", "grim"].includes(d.style)) delete d.style;
+  d.items = d.items.filter((i) => defs.has(i.def) || isOwn(i.def));
   return d;
 }
