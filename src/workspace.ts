@@ -3,20 +3,28 @@ import { Editor, type Settings, type Tool } from "./editor";
 import { openExport } from "./exporting";
 import { PRESETS } from "./presets";
 import { allProps, CATEGORIES, prop, sprite, type Category, type PropDef } from "./props";
-import { STYLES, WALLS } from "./render";
+import { LIGHTS, lightKind, missingLights } from "./lights";
+import { drawWalls, STYLES, WALLS } from "./render";
 import { openImport, openSet } from "./sheet";
 import { thumbnail } from "./start";
 import { saveMap } from "./store";
 import { terrain, TERRAINS, texture } from "./textures";
-import { LAYERS, type Door, type DoorKind, type Item, type MapDoc, type Paint, type TerrainId, type Wall } from "./types";
+import { LAYERS, type Door, type DoorKind, type Item, type Light, type LightKind, type MapDoc, type Paint, type TerrainId, type Wall, type WallStyle } from "./types";
 import { h, icon, segmented, toast } from "./ui";
 
-const TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Boden"], ["wall", "Wände"], ["door", "Türen"], ["library", "Elemente"], ["layers", "Ebenen"]];
+const TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Boden"], ["wall", "Wände"], ["door", "Türen"], ["library", "Elemente"], ["light", "Licht"], ["layers", "Ebenen"]];
 const DOORS: [DoorKind, string][] = [["door", "Tür"], ["double", "Doppeltür"], ["secret", "Geheimtür"], ["grate", "Gitter"], ["window", "Fenster"], ["arch", "Durchgang"]];
+
+const HEIGHTS: ["full" | "low", string][] = [["full", "Hoch"], ["low", "Halbhoch"]];
+
+function wallSample(id: WallStyle, low: boolean) {
+  const c = h("canvas", { width: 174, height: 174 }), x = c.getContext("2d")!; x.fillStyle = "#8f9a8f"; x.fillRect(0, 0, 174, 174); x.scale(116, 116);
+  drawWalls(x, [{ id: "m", closed: false, style: id, low, pts: [[0.42, 1.8], [0.42, 0.5], [1.8, 0.5]] }], [], { secret: false }); return c;
+}
 
 export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const pre = PRESETS.find((p) => p.id === doc.preset) ?? PRESETS[0];
-  const set: Settings = { tool: "select", paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, door: "door", stamp: null, snap: doc.grid.kind !== "none" };
+  const set: Settings = { tool: "select", paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, wallLow: false, light: "torch", lightView: true, door: "door", stamp: null, snap: doc.grid.kind !== "none" };
   let cat: Category | "Alle" | "Favoriten" | "Eigene" = pre.cat, query = "", saveTimer = 0, dirty = false;
 
   const canvas = h("canvas", { id: "map", tabIndex: 0, "aria-label": "Karte" });
@@ -78,7 +86,14 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       kids.push(pickOf("Türart", DOORS, d.kind, (k) => ed.updateDoor(d.id, { kind: k })));
       kids.push(segmented("Breite", [["1", "1 Feld"], ["2", "2 Felder"]], String(Math.round(d.len)), (v) => ed.updateDoor(d.id, { len: Number(v) })));
       if (["door", "double", "grate"].includes(d.kind)) kids.push(b("open", d.open ? "Schließen" : "Öffnen", () => ed.updateDoor(d.id, { open: !d.open })));
-    } else { const w = o as Wall; kids.push(pickOf("Wandart", WALLS.map((x) => [x.id, x.name]), w.style, (k) => ed.updateWall(w.id, { style: k }))); }
+    } else if (s.type === "light") {
+      const l = o as Light;
+      kids.push(pickOf("Lichtart", LIGHTS.map((x) => [x.id, x.name]), l.kind, (k: LightKind) => { const q = lightKind(k); ed.updateLight(l.id, { kind: k, bright: q.bright, dim: q.dim, color: q.color }); }),
+        h("input", { type: "color", value: l.color, "aria-label": "Lichtfarbe", onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value; (e.target as HTMLElement).blur(); if (ed.doc.lights?.some((x) => x.id === l.id)) ed.updateLight(l.id, { color: v }); } }), b("copy", "Duplizieren", () => ed.duplicate()));
+    } else {
+      const w = o as Wall;
+      kids.push(pickOf("Wandart", WALLS.map((x) => [x.id, x.name]), w.style, (k: WallStyle) => ed.updateWall(w.id, { style: k, low: !!WALLS.find((x) => x.id === k)!.low })), segmented("Höhe", HEIGHTS, w.low ? "low" : "full", (v) => ed.updateWall(w.id, { low: v === "low" })));
+    }
     kids.push(b("trash", "Löschen", () => ed.remove()));
     actions.replaceChildren(...kids);
   }
@@ -100,14 +115,25 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         set.groundMode === "brush" && h("label", { class: "range" }, h("span", null, "Breite"), h("input", { type: "range", min: "0.5", max: "8", step: "0.5", value: String(set.brush), oninput: (e: Event) => { set.brush = Number((e.target as HTMLInputElement).value); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = String(set.brush).replace(".", ","); } }), h("output", null, String(set.brush).replace(".", ","))),
         set.groundMode === "rect" && snapBox()));
       const pick = (id: Paint, label: string, pic: Node) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.paint === id), onclick: () => { set.paint = id; repaint(); } }, pic, label);
+      kids.push(h("p", { class: "hint" }, "Doppeltipp in einen Raum füllt ihn ganz mit dem gewählten Boden."));
       kids.push(tiles(...TERRAINS.map((t) => pick(t.id, t.name, swatch(t.id))), pick("erase", `Radierer (${terrain(ed.doc.base).name})`, swatch(ed.doc.base))));
     }
     if (set.tool === "wall") {
-      kids.push(h("div", { class: "opts" }, segmented("Zeichenart", [["room", "Raum"], ["line", "Linie"], ["free", "Freihand"]], set.wallMode, (v) => { set.wallMode = v; repaint(); }), snapBox(),
+      kids.push(h("div", { class: "opts" }, segmented("Zeichenart", [["room", "Raum"], ["line", "Linie"], ["free", "Freihand"]], set.wallMode, (v) => { set.wallMode = v; repaint(); }), segmented("Höhe", HEIGHTS, set.wallLow ? "low" : "full", (v) => { set.wallLow = v === "low"; repaint(); }), snapBox(),
         set.wallMode !== "line" && h("label", { class: "pick" }, h("span", null, "Boden"), h("select", { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; set.roomFloor = (v || null) as TerrainId | null; } }, h("option", { value: "", selected: !set.roomFloor }, "nicht füllen"), TERRAINS.map((t) => h("option", { value: t.id, selected: t.id === set.roomFloor }, t.name))))));
-      kids.push(tiles(...WALLS.map((w) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.wallStyle === w.id), onclick: () => { set.wallStyle = w.id; repaint(); } }, h("span", { class: "bar-demo", style: `--f:${w.fill};--l:${w.line};--w:${w.w * 60}px` }), w.name))));
+      kids.push(tiles(...WALLS.map((w) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.wallStyle === w.id), onclick: () => { set.wallStyle = w.id; set.wallLow = !!w.low; repaint(); } }, wallSample(w.id, set.wallStyle === w.id ? set.wallLow : !!w.low), w.name))),
+        h("p", { class: "hint" }, set.wallLow ? "Halbhoch: versperrt den Weg, aber nicht Blick und Licht." : WALLS.find((w) => w.id === set.wallStyle)!.see ? "Versperrt den Weg. Blick und Licht gehen hindurch." : "Versperrt Weg, Blick und Licht."));
     }
     if (set.tool === "door") kids.push(h("p", { class: "hint" }, "Wähle eine Art und tippe auf eine Wand."), tiles(...DOORS.map(([k, t]) => h("button", { type: "button", class: "tile text", "aria-pressed": String(set.door === k), onclick: () => { set.door = k; repaint(); } }, icon("door"), t))));
+    if (set.tool === "light") {
+      const dark = ed.doc.dark ?? 0, pct = (v: number) => `${Math.round(v * 100)} %`;
+      kids.push(h("div", { class: "opts" },
+        h("label", { class: "range" }, h("span", null, "Dunkelheit"), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(dark), oninput: (e: Event) => { const v = Number((e.target as HTMLInputElement).value); ed.patch({ dark: v }); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = pct(v); } }), h("output", null, pct(dark))),
+        h("label", { class: "check" }, h("input", { type: "checkbox", checked: set.lightView, onchange: (e: Event) => { set.lightView = (e.target as HTMLInputElement).checked; ed.draw(); } }), h("span", null, "Vorschau zeigen")),
+        h("button", { type: "button", onclick: () => { const l = missingLights(ed.doc); if (!l.length) { toast("Alle Feuer, Kerzen und Kristalle leuchten schon, oder die Karte hat keine."); return; } ed.addLights(l); toast(l.length === 1 ? "1 Licht ergänzt." : `${l.length} Lichter ergänzt.`); } }, "Feuer und Kerzen beleuchten")));
+      kids.push(tiles(...LIGHTS.map((l) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.light === l.id), onclick: () => { set.light = l.id; ed.select(null); repaint(); } }, h("span", { class: "glow", style: `--c:${l.color}` }), l.name))),
+        h("p", { class: "hint" }, "Tippe auf die Karte, um das Licht zu setzen. Am gelben Griff änderst Du die Reichweite."));
+    }
     if (set.tool === "library") {
       const search = h("input", { type: "search", placeholder: "Elemente suchen", "aria-label": "Elemente suchen", value: query, oninput: () => { query = search.value; grid.replaceChildren(...found()); } });
       const grid = tiles(...found());

@@ -1,6 +1,7 @@
 import { cellPoly, gridPath, worldSize } from "./grid";
 import { noise } from "./noise";
 import { prop, sprite } from "./props";
+import { area } from "./rooms";
 import { pattern, TERRAINS, terrain } from "./textures";
 import type { Door, GroundOp, Item, MapDoc, MapStyle, Paint, Pt, TerrainId, Wall, WallStyle } from "./types";
 import { doorPose, segments, wallRuns, type DoorPose } from "./walls";
@@ -25,7 +26,13 @@ export function opPath(op: GroundOp, grid: MapDoc["grid"]): { path: Path2D; stro
     for (const [c, r] of op.cells) { cellPoly(grid.kind, c, r).forEach((v, i) => (i ? p.lineTo(...v) : p.moveTo(...v))); p.closePath(); }
     return { path: p, stroke: 0 };
   }
-  if (op.k === "poly") { op.pts.forEach((v, i) => (i ? p.lineTo(...v) : p.moveTo(...v))); p.closePath(); return { path: p, stroke: 0 }; }
+  if (op.k === "poly") {
+    for (const [n, ring] of [op.pts, ...(op.holes ?? [])].entries()) {
+      // Aussparungen laufen andersherum, dann bleiben sie beim Füllen frei
+      const pts = n && area(ring) > 0 === area(op.pts) > 0 ? ring.slice().reverse() : ring; pts.forEach((v, i) => (i ? p.lineTo(...v) : p.moveTo(...v))); p.closePath();
+    }
+    return { path: p, stroke: 0 };
+  }
   const rough = op.t === "erase" || terrain(op.t).rough;
   if (!rough) {
     if (op.pts.length === 1) { p.arc(op.pts[0][0], op.pts[0][1], op.w / 2, 0, 7); return { path: p, stroke: 0 }; }
@@ -125,9 +132,16 @@ export function previewOp(c: C, op: GroundOp, doc: MapDoc, ppc: number) {
 
 /* ---------- Wände und Türen ---------- */
 
-export const WALLS: { id: WallStyle; name: string; w: number; fill: string; line: string; joint?: string }[] = [
+export interface WallDef { id: WallStyle; name: string; w: number; fill: string; line: string; joint?: string; low?: boolean; see?: boolean }
+/** low: übliche Höhe beim Anwählen. see: auch in voller Höhe durchsichtig. */
+export const WALLS: WallDef[] = [
   { id: "stone", name: "Mauer", w: 0.26, fill: "#a5a298", line: "#221e1f", joint: "rgba(48,46,45,.6)" },
+  { id: "ruin", name: "Ruine", w: 0.3, fill: "#9a988c", line: "#26231f" },
   { id: "wood", name: "Holzwand", w: 0.18, fill: "#8d5f36", line: "#2b1a0d", joint: "rgba(52,30,13,.65)" },
+  { id: "drystone", name: "Feldsteine", w: 0.28, fill: "#8f8a7c", line: "#2a2620", low: true },
+  { id: "palisade", name: "Palisade", w: 0.24, fill: "#9a6b3e", line: "#2b1a0d" },
+  { id: "fence", name: "Holzzaun", w: 0.12, fill: "#94683c", line: "#2b1a0d", low: true },
+  { id: "iron", name: "Eisenzaun", w: 0.1, fill: "#5d646c", line: "#16181b", see: true },
   { id: "cave", name: "Felswand", w: 0.38, fill: "#4a464b", line: "#141216" },
   { id: "hedge", name: "Hecke", w: 0.46, fill: "#5f7d3a", line: "#25341a" },
 ];
@@ -160,31 +174,93 @@ function runPath(runs: ReturnType<typeof wallRuns>, style: WallStyle, ext: numbe
 }
 
 export interface WallView { secret: boolean }
+type Runs = ReturnType<typeof wallRuns>;
+const hash = (x: number, y: number) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+
+/** Geht die Züge in gleichmäßigen Schritten ab. ends: auch Anfang und Ende treffen, für Pfosten. */
+function along(runs: Runs, step: number, ends: boolean, f: (x: number, y: number, ang: number) => void) {
+  for (const r of runs) {
+    const pts = r.closed ? [...r.pts, r.pts[0]] : r.pts;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [a, b] = [pts[i], pts[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / step)), ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      for (let k = 0; k < n + (ends && !r.closed && i + 2 === pts.length ? 1 : 0); k++) { const t = ends ? k / n : (k + 0.5) / n; f(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, ang); }
+    }
+  }
+}
+
+/** Wände aus Einzelteilen: Quader, Feldsteine, Pfähle, Pfosten. Alles hängt nur vom Ort ab und flackert daher nicht. */
+function pieces(runs: Runs, s: WallDef): { body: Path2D; alt: Path2D; rail: Path2D | null; moss: Path2D | null } {
+  const body = new Path2D(), alt = new Path2D(), rail = s.id === "fence" || s.id === "iron" ? runPath(runs, s.id, 0) : null, moss = s.id === "ruin" ? new Path2D() : null;
+  const block = (p: Path2D, x: number, y: number, w: number, h: number, a: number, rough: number) => {
+    const c = Math.cos(a), q = Math.sin(a), n = 8;
+    for (let i = 0; i < n; i++) { const t = (i + 0.5) * (Math.PI / 4), k = 1 - rough * hash(x * 3 + i, y * 5), px = Math.max(-1, Math.min(1, Math.cos(t) * 1.25)) * (w / 2) * k, py = Math.max(-1, Math.min(1, Math.sin(t) * 1.25)) * (h / 2) * k; const X = x + px * c - py * q, Y = y + px * q + py * c; i ? p.lineTo(X, Y) : p.moveTo(X, Y); }
+    p.closePath();
+  };
+  // Gebrochener Quader: vier Ecken, davon höchstens eine abgeschlagen
+  const ashlar = (p: Path2D, x: number, y: number, w: number, h: number, a: number) => {
+    const c = Math.cos(a), q = Math.sin(a), chip = Math.floor(hash(y, x * 2) * 6), to = (u: number, v: number, first = false) => { const X = x + u * w * c - v * h * q, Y = y + u * w * q + v * h * c; first ? p.moveTo(X, Y) : p.lineTo(X, Y); };
+    ([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as Pt[]).forEach(([u, v], i) => {
+      const j = 1 - 0.14 * hash(x + i, y * 3); if (i !== chip) { to(u * j, v * j, !i); return; }
+      const along = i % 2 === 0; to(along ? u : u * 0.45, along ? v * 0.3 : v, !i); to(along ? u * 0.45 : u, along ? v : v * 0.3);
+    });
+    p.closePath();
+  };
+  const disc = (p: Path2D, x: number, y: number, r: number) => { p.moveTo(x + r, y); p.arc(x, y, r, 0, 6.2832); };
+  if (s.id === "ruin") along(runs, 0.34, false, (x, y, a) => {
+    // Fehlende Steine lassen die Kante ausbrechen, ein schmaler Rest bleibt stehen: Die Wand sperrt in Foundry ja weiter
+    const u = hash(x, y), v = hash(y + 3, x), worn = u < 0.24, nx = -Math.sin(a), ny = Math.cos(a), off = (v - 0.5) * (worn ? 0.16 : 0.05);
+    ashlar(u < 0.6 ? body : alt, x + nx * off, y + ny * off, worn ? 0.24 : 0.33, worn ? 0.15 : 0.25 + v * 0.07, a + (v - 0.5) * (worn ? 0.6 : 0.08));
+    if (v < 0.3) { const side = u < 0.5 ? -1 : 1, d = 0.27 + u * 0.22; ashlar(alt, x + nx * d * side, y + ny * d * side, 0.09 + v * 0.22, 0.08 + u * 0.09, u * 6); }
+    if (v > 0.72) disc(moss!, x + nx * off + (u - 0.5) * 0.12, y + ny * off, 0.05 + u * 0.05);
+  });
+  else if (s.id === "drystone") along(runs, 0.21, false, (x, y, a) => { const u = hash(x, y), v = hash(y + 7, x); for (const side of [-1, 1]) block((side > 0) === u < 0.5 ? body : alt, x - Math.sin(a) * 0.068 * side + (v - 0.5) * 0.05, y + Math.cos(a) * 0.068 * side + (u - 0.5) * 0.05, 0.2 + u * 0.05, 0.14 + v * 0.04, a + (u - 0.5) * 0.5, 0.22); });
+  else if (s.id === "palisade") along(runs, 0.21, true, (x, y) => { const u = hash(x, y); disc(u < 0.5 ? body : alt, x + (u - 0.5) * 0.03, y + (hash(y, x) - 0.5) * 0.03, 0.105 + u * 0.018); });
+  else { along(runs, 1, true, (x, y, a) => block(body, x, y, s.id === "iron" ? 0.17 : 0.18, s.id === "iron" ? 0.17 : 0.18, a, 0.04)); if (s.id === "iron") along(runs, 0.2, false, (x, y) => disc(alt, x, y, 0.042)); }
+  return { body, alt, rail, moss };
+}
+const STAMPED: WallStyle[] = ["ruin", "drystone", "palisade", "fence", "iron"];
 
 export function drawWalls(c: C, walls: Wall[], doors: Door[], opt: WallView) {
   const posed = doors.map((d) => ({ d, p: doorPose(d, walls) })).filter((x): x is { d: Door; p: DoorPose } => !!x.p);
   // Auf der Karte für die Spielenden sieht eine Geheimtür aus wie durchgehende Wand.
   const cuts = posed.filter((x) => x.d.kind !== "secret").map((x) => x.p);
-  const groups = WALLS.map((s) => ({ s, path: new Path2D(), any: false }));
-  for (const w of walls) {
-    const g = groups.find((q) => q.s.id === w.style)!;
-    g.path.addPath(runPath(wallRuns(w, cuts), w.style, g.s.w / 2)); g.any = true;
-  }
-  const organic = (s: WallStyle) => s === "cave" || s === "hedge";
-  const pen = (s: WallStyle) => { c.lineCap = organic(s) ? "round" : "butt"; c.lineJoin = organic(s) ? "round" : "miter"; c.miterLimit = 4; };
-  c.save(); c.translate(0.1, 0.12); c.strokeStyle = "rgba(14,10,16,.32)";
-  for (const g of groups) if (g.any) { pen(g.s.id); c.lineWidth = g.s.w + 0.08; c.stroke(g.path); }
-  c.restore();
-  for (const g of groups) if (g.any) { pen(g.s.id); c.strokeStyle = g.s.line; c.lineWidth = g.s.w + 0.08; c.stroke(g.path); }
-  for (const g of groups) if (g.any) {
-    pen(g.s.id); c.strokeStyle = g.s.fill; c.lineWidth = g.s.w; c.stroke(g.path);
-    if (g.s.joint) {
-      c.strokeStyle = g.s.joint; c.lineWidth = g.s.w; c.lineCap = "butt"; c.setLineDash([0.03, g.s.id === "wood" ? 0.72 : 0.42]); c.stroke(g.path); c.setLineDash([]);
-    } else {
-      c.strokeStyle = g.s.id === "hedge" ? "rgba(150,176,88,.75)" : "rgba(120,113,120,.55)"; c.lineWidth = g.s.w * 0.36; c.setLineDash([0.12, 0.17]); c.stroke(g.path); c.setLineDash([]);
+  // Halbhohe zuerst: Wo sie auf eine hohe Wand stoßen, liegt die hohe oben.
+  for (const low of [true, false]) {
+    const groups = WALLS.map((s) => ({ s, path: new Path2D(), runs: [] as Runs, any: false }));
+    for (const w of walls) {
+      if (!!w.low !== low) continue;
+      const g = groups.find((q) => q.s.id === w.style)!, r = wallRuns(w, cuts); g.any = true;
+      if (STAMPED.includes(w.style)) g.runs.push(...r); else g.path.addPath(runPath(r, w.style, g.s.w / 2));
+    }
+    const organic = (s: WallStyle) => s === "cave" || s === "hedge", k = low ? 0.8 : 1;
+    const pen = (s: WallStyle) => { c.lineCap = organic(s) ? "round" : "butt"; c.lineJoin = organic(s) ? "round" : "miter"; c.miterLimit = 4; };
+    const lines = groups.filter((g) => g.any && !STAMPED.includes(g.s.id)), stamped = groups.filter((g) => g.any && STAMPED.includes(g.s.id)).map((g) => ({ s: g.s, p: pieces(g.runs, g.s) }));
+    // Die Höhe zeigt sich am Schatten
+    c.save(); c.translate(low ? 0.045 : 0.1, low ? 0.055 : 0.12); c.strokeStyle = c.fillStyle = "rgba(14,10,16,.32)";
+    for (const g of lines) { pen(g.s.id); c.lineWidth = g.s.w * k + 0.08; c.stroke(g.path); }
+    for (const { p } of stamped) { c.fill(p.body); c.fill(p.alt); if (p.rail) { c.lineWidth = 0.08; c.stroke(p.rail); } }
+    c.restore();
+    for (const g of lines) { pen(g.s.id); c.strokeStyle = g.s.line; c.lineWidth = g.s.w * k + 0.08; c.stroke(g.path); }
+    for (const g of lines) {
+      pen(g.s.id); c.strokeStyle = g.s.fill; c.lineWidth = g.s.w * k; c.stroke(g.path);
+      if (low) { c.strokeStyle = "rgba(255,250,235,.2)"; c.stroke(g.path); }
+      if (g.s.joint) {
+        c.strokeStyle = g.s.joint; c.lineCap = "butt"; c.setLineDash([0.03, g.s.id === "wood" ? 0.72 : 0.42]); c.stroke(g.path); c.setLineDash([]);
+      } else {
+        c.strokeStyle = g.s.id === "hedge" ? "rgba(150,176,88,.75)" : "rgba(120,113,120,.55)"; c.lineWidth = g.s.w * k * 0.36; c.setLineDash([0.12, 0.17]); c.stroke(g.path); c.setLineDash([]);
+      }
+    }
+    for (const { s, p } of stamped) {
+      c.lineJoin = "round"; c.lineCap = "butt"; c.strokeStyle = s.line;
+      if (p.rail) { const w = s.id === "iron" ? 0.035 : 0.085; c.lineWidth = w + 0.05; c.stroke(p.rail); c.strokeStyle = s.fill; c.lineWidth = w; c.stroke(p.rail); if (s.id === "fence") { c.strokeStyle = s.line; c.lineWidth = 0.014; c.stroke(p.rail); } c.strokeStyle = s.line; }
+      c.lineWidth = s.id === "iron" ? 0.035 : 0.065; c.stroke(p.alt); c.stroke(p.body);
+      c.fillStyle = s.fill; c.fill(p.body); c.fill(p.alt); c.fillStyle = s.id === "iron" ? "rgba(255,255,255,.2)" : "rgba(255,248,225,.17)"; c.fill(p.alt);
+      if (low && s.id !== "fence") { c.fillStyle = "rgba(255,250,235,.12)"; c.fill(p.body); c.fill(p.alt); }
+      if (s.id === "palisade") { c.lineWidth = 0.014; c.strokeStyle = "rgba(52,30,13,.7)"; const m = new Path2D(); along(groups.find((g) => g.s === s)!.runs, 0.21, true, (x, y) => { m.moveTo(x + 0.045, y); m.arc(x, y, 0.045, 0, 6.2832); }); c.stroke(m); }
+      if (p.moss) { c.fillStyle = "rgba(96,122,58,.75)"; c.fill(p.moss); }
     }
   }
-  for (const { d, p } of posed) drawDoor(c, d, p, styleOf(walls.find((w) => w.id === d.wall)!.style).w, opt);
+  for (const { d, p } of posed) drawDoor(c, d, p, Math.max(0.16, styleOf(walls.find((w) => w.id === d.wall)!.style).w), opt);
 }
 
 function drawDoor(c: C, d: Door, p: DoorPose, ww: number, opt: WallView) {
@@ -262,6 +338,14 @@ export function drawScene(c: C, doc: MapDoc, o: SceneOptions, view: Box, ppc: nu
   // Kreaturen bleiben ungefärbt, damit sie in jedem Stil gut zu erkennen sind
   const { w, h } = worldSize(doc.grid); applyStyle(c, doc.style, w, h);
   if (o.creatures) for (const i of doc.items) if (i.layer === "creatures" && seen(i)) drawItem(c, i, ppc);
+}
+
+/** Einzelnes Element als freigestelltes Bild, für bewegliche Tiles. Der Schatten liegt ringsum, damit er beim Drehen stimmt. */
+export function renderProp(id: string, ppc: number, style?: MapStyle): HTMLCanvasElement {
+  const d = prop(id)!, s = sprite(d, ppc), cv = document.createElement("canvas"), W = (cv.width = s.img.width), H = (cv.height = s.img.height), c = cv.getContext("2d")!;
+  c.drawImage(s.img, 0, 0); applyStyle(c, style, W, H); c.globalCompositeOperation = "destination-in"; c.drawImage(s.img, 0, 0);
+  if (s.shadow) { c.globalCompositeOperation = "destination-over"; const r = (0.06 * W) / s.w; c.globalAlpha = 0.07; for (let i = 0; i < 8; i++) c.drawImage(s.shadow, Math.cos(i * 0.785) * r, Math.sin(i * 0.785) * r); }
+  return cv;
 }
 
 /** Ganze Karte in ein Bild. Der Untergrund entsteht kachelweise, das schont den Speicher auf dem iPhone. */

@@ -1,5 +1,6 @@
 import { worldSize } from "./grid";
-import { uid, type Door, type GridKind, type MapDoc, type Pt, type Wall } from "./types";
+import { lightKind, seeThrough } from "./lights";
+import { uid, type Door, type GridKind, type Light, type MapDoc, type Pt, type Wall } from "./types";
 import { cutSegment, doorPose, segments, type DoorPose } from "./walls";
 
 /*
@@ -14,6 +15,9 @@ export interface FoundryWall {
   _id: string; c: [number, number, number, number];
   light: number; move: number; sight: number; sound: number; dir: number; door: number; ds: number; levels: string[];
 }
+
+/** Foundry kennt keine Wandhöhe. Halbhoch heißt dort: Bewegung gesperrt, Blick, Licht und Ton frei. */
+const OPEN = { light: 0, sight: 0, sound: 0 };
 
 export function foundryWalls(walls: Wall[], doors: Door[], ppc: number): FoundryWall[] {
   const out: FoundryWall[] = [], seen = new Set<string>();
@@ -32,16 +36,36 @@ export function foundryWalls(walls: Wall[], doors: Door[], ppc: number): Foundry
     if (d.kind === "arch") continue;
     const a: Pt = [p.x - p.ux * p.half, p.y - p.uy * p.half], b: Pt = [p.x + p.ux * p.half, p.y + p.uy * p.half];
     const ds = d.open ? 1 : 0;
+    // Ein Tor im Zaun versperrt den Weg, aber nicht den Blick
+    if (seeThrough(walls.find((w) => w.id === d.wall)!)) { add(a, b, { ...OPEN, ...(d.kind === "window" ? {} : { door: d.kind === "secret" ? 2 : 1, ds }) }); continue; }
     if (d.kind === "window") add(a, b, { light: 0, sight: 0 });
     else if (d.kind === "grate") add(a, b, { light: 0, sight: 0, sound: 0, door: 1, ds });
     else add(a, b, { door: d.kind === "secret" ? 2 : 1, ds });
   }
   const cuts = posed.map((x) => x.p);
-  for (const w of walls) for (const [a, b] of segments(w)) for (const s of cutSegment(a, b, cuts)) add(s.a, s.b, w.style === "hedge" ? { sound: 0 } : {});
+  // Bei deckungsgleichen Wänden gewinnt die, die mehr verdeckt
+  for (const w of [...walls].sort((a, b) => Number(seeThrough(a)) - Number(seeThrough(b)))) for (const [a, b] of segments(w)) for (const s of cutSegment(a, b, cuts)) add(s.a, s.b, seeThrough(w) ? OPEN : w.style === "hedge" ? { sound: 0 } : {});
   return out;
 }
 
-export function foundryScene(doc: MapDoc, ppc: number, imagePath: string) {
+const FT = 5;
+export function foundryLights(lights: Light[], ppc: number) {
+  return lights.map((l) => { const k = lightKind(l.kind); return {
+    _id: uid(), name: k.name, x: Math.round(l.x * ppc), y: Math.round(l.y * ppc), elevation: 0, rotation: 0, walls: true, vision: false, hidden: false, levels: [] as string[],
+    config: { bright: l.bright * FT, dim: l.dim * FT, color: l.color, alpha: 0.4, angle: 360, animation: { ...k.anim, reverse: false } },
+  }; });
+}
+
+export interface TileSpec { src: string; name: string; x: number; y: number; w: number; h: number; rot: number; flip: boolean }
+/** x und y meinen in v14 den Ankerpunkt, hier also die Mitte. Darum dreht sich das Tile auch um die Mitte. */
+export function foundryTiles(tiles: TileSpec[], ppc: number) {
+  return tiles.map((t, i) => ({
+    _id: uid(), name: t.name, x: Math.round(t.x * ppc), y: Math.round(t.y * ppc), width: Math.round(t.w * ppc), height: Math.round(t.h * ppc), rotation: ((Math.round((t.rot * 180) / Math.PI) % 360) + 360) % 360,
+    elevation: 0, sort: i, hidden: false, locked: false, levels: [] as string[], texture: { src: t.src, anchorX: 0.5, anchorY: 0.5, scaleX: t.flip ? -1 : 1, scaleY: 1 },
+  }));
+}
+
+export function foundryScene(doc: MapDoc, ppc: number, imagePath: string, tiles: TileSpec[] = []) {
   const { w, h } = worldSize(doc.grid);
   return {
     name: doc.name,
@@ -49,11 +73,14 @@ export function foundryScene(doc: MapDoc, ppc: number, imagePath: string) {
     width: Math.round(w * ppc), height: Math.round(h * ppc),
     // Ohne Rand entsprechen Szenenkoordinaten genau den Bildpixeln.
     padding: 0,
-    grid: { type: GRID_TYPE[doc.grid.kind], size: Math.round(ppc), style: "solidLines", thickness: 1, color: "#000000", alpha: 0.25, distance: 5, units: "ft" },
+    grid: { type: GRID_TYPE[doc.grid.kind], size: Math.round(ppc), style: "solidLines", thickness: 1, color: "#000000", alpha: 0.25, distance: FT, units: "ft" },
     tokenVision: true,
     initialLevel: DEFAULT_LEVEL,
     levels: [{ _id: DEFAULT_LEVEL, name: "Ebene 1", elevation: { bottom: 0, top: 20 }, background: { src: imagePath, color: "#1b2328" } }],
     walls: foundryWalls(doc.walls, doc.doors, ppc),
+    lights: foundryLights(doc.lights ?? [], ppc),
+    tiles: foundryTiles(tiles, ppc),
+    environment: { darknessLevel: doc.dark ?? 0 },
     flags: {},
     _stats: { coreVersion: CORE },
   };

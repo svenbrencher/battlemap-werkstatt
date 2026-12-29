@@ -15,6 +15,7 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 | Gerade gesetztes Element noch einmal antippen | wählt es aus, statt ein zweites zu setzen |
 | Zwei Finger | verschieben und zoomen |
 | Kurz mit zwei / drei Fingern tippen | rückgängig / wiederholen |
+| Doppeltipp mit dem Bodenwerkzeug in einen Raum | der ganze Raum bekommt diesen Boden |
 | Apple Pencil bei Boden und Wänden | der Stift zeichnet, ein Finger verschiebt |
 | Leertaste oder rechte Maustaste + Ziehen | verschieben |
 | ⌘Z, ⇧⌘Z, ⌘D, R, Entf | rückgängig, wiederholen, duplizieren, drehen, löschen |
@@ -26,6 +27,12 @@ Karten liegen im Browser des jeweiligen Geräts. Zum Sichern und für den Gerät
 *Elemente → Eigene → Importieren* zerlegt ein Bild mit mehreren Objekten in einzelne Bibliothekselemente. Am besten klappt es mit einfarbig magentafarbenem Hintergrund; Weiß, Grau und Transparenz gehen auch. Den passenden Prompt baut der Dialog aus einer Objektliste. Gute Ergebnisse lieferte Gemini (Nano Banana 2) in Firefly mit neun Objekten pro Bild; Firefly Image 5 hielt die Draufsicht nicht ein. Stimmt die Anzahl der erkannten Elemente mit der Liste überein, übernimmt die Werkstatt die Namen in Leserichtung.
 
 Sets liegen wie Karten im Browser des Geräts. *Set bearbeiten → Set als Datei sichern* und *Datei öffnen* auf dem Startbildschirm bringen sie auf ein anderes Gerät. Kartendateien enthalten die eigenen Elemente, die auf der Karte liegen.
+
+## Karte nach Foundry bringen
+
+„Export erzeugen“ liefert ein Foundry-Paket: eine Datei mit Kartenbild, einem Bild je Möbelart, Wänden, Türen, Lichtern und Dunkelheit. Das Makro aus dem Exportfenster richtest Du einmal in Foundry ein. Es lädt die Bilder hoch und legt die Szene an.
+
+Foundry kennt keine Wandhöhe. Halbhohe Wände und Eisenzäune sperren dort nur die Bewegung, Blick, Licht und Ton gehen hindurch.
 
 ## Entwicklung
 
@@ -46,11 +53,14 @@ npm run build
 | `src/sheet.ts`, `src/prompts.ts` | Import-Dialog und Firefly-Prompt |
 | `src/assets.ts`, `src/store.ts` | eigene Elemente, Favoriten, Speicher |
 | `src/presets.ts` | Vorgaben und Beispielkarten |
-| `src/foundry.ts` | Szenendaten für Foundry |
+| `src/rooms.ts` | findet den Raum um einen Punkt |
+| `src/lights.ts` | Lichtarten, Vorschau der Beleuchtung |
+| `src/foundry.ts`, `src/exporting.ts` | Szenendaten und Foundry-Paket |
+| `src/macro.ts` | Makro, das in Foundry läuft |
 
 ## Fahrplan
 
 1. **Editor**: steht.
 2. **Bibliothek**: steht. Sprite-Sheet-Import, eigene Sets, Favoriten, Kartenstile, Prompt-Vorlage.
 3. **Prompts**: optional direkte Bilderzeugung aus der App.
-4. **Ausbau**: Regionalkarten, Licht, Möbel als Foundry-Tiles, Geräte-Sync.
+4. **Ausbau**: Licht, Wandhöhe, Zäune und Möbel als Foundry-Tiles sind fertig. Offen: Regionalkarten, Geräte-Sync.

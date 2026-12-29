@@ -1,7 +1,7 @@
 import type { Asset } from "./assets";
 import { isOwn, PROPS } from "./props";
 import { TERRAINS } from "./textures";
-import type { MapDoc } from "./types";
+import { LIGHT_KINDS, WALL_STYLES, type MapDoc } from "./types";
 
 export interface Saved { id: string; name: string; updated: number; doc: MapDoc; thumb: string }
 
@@ -45,12 +45,14 @@ export function parseMap(text: string): MapDoc {
   const ok = d && d.version === 1 && typeof d.id === "string" && typeof d.name === "string" && num(d.updated, d.created)
     && d.grid && ["square", "hexR", "hexQ", "none"].includes(d.grid.kind) && num(d.grid.cols, d.grid.rows) && d.grid.cols >= 1 && d.grid.rows >= 1 && d.grid.cols <= 200 && d.grid.rows <= 200
     && d.base !== ("erase" as string) && t.has(d.base)
-    && Array.isArray(d.ground) && d.ground.every((o) => t.has(o.t) && (o.k === "cells" ? pts(o.cells) : o.k === "stroke" ? pts(o.pts) && num(o.w) : o.k === "poly" && pts(o.pts)))
-    && Array.isArray(d.walls) && d.walls.every((w) => pts(w.pts) && ["stone", "wood", "cave", "hedge"].includes(w.style))
+    && Array.isArray(d.ground) && d.ground.every((o) => t.has(o.t) && (o.k === "cells" ? pts(o.cells) : o.k === "stroke" ? pts(o.pts) && num(o.w) : o.k === "poly" && pts(o.pts) && (o.holes === undefined || (Array.isArray(o.holes) && o.holes.every(pts)))))
+    && Array.isArray(d.walls) && d.walls.every((w) => pts(w.pts) && WALL_STYLES.includes(w.style))
     && Array.isArray(d.doors) && d.doors.every((x) => num(x.seg, x.pos, x.len) && ["door", "double", "secret", "grate", "window", "arch"].includes(x.kind))
     && Array.isArray(d.items) && d.items.every((i) => num(i.x, i.y, i.s, i.rot))
     && d.layers && (["ground", "static", "objects", "creatures"] as const).every((l) => d.layers[l]);
   if (!ok) throw bad();
+  d.lights = (Array.isArray(d.lights) ? d.lights : []).filter((l) => l && typeof l.id === "string" && LIGHT_KINDS.includes(l.kind) && num(l.x, l.y, l.bright, l.dim) && l.dim > 0 && l.dim <= 100 && l.bright >= 0 && l.bright <= l.dim && /^#[0-9a-f]{6}$/i.test(l.color));
+  d.dark = num(d.dark) ? Math.max(0, Math.min(1, d.dark!)) : 0;
   if (d.style && !["paint", "parchment", "moon", "grim"].includes(d.style)) delete d.style;
   d.items = d.items.filter((i) => defs.has(i.def) || isOwn(i.def));
   return d;

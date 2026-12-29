@@ -12,11 +12,17 @@ export type Paint = TerrainId | "erase";
 
 export type GroundOp =
   | { k: "stroke"; t: Paint; w: number; pts: Pt[] }
-  | { k: "poly"; t: Paint; pts: Pt[] }
+  | { k: "poly"; t: Paint; pts: Pt[]; holes?: Pt[][] }
   | { k: "cells"; t: Paint; cells: Pt[] };
 
-export type WallStyle = "stone" | "wood" | "cave" | "hedge";
-export interface Wall { id: string; pts: Pt[]; closed: boolean; style: WallStyle }
+export const WALL_STYLES = ["stone", "ruin", "wood", "drystone", "palisade", "fence", "iron", "cave", "hedge"] as const;
+export type WallStyle = (typeof WALL_STYLES)[number];
+/** low: halbhoch, also ein Hindernis, über das man hinwegsieht. */
+export interface Wall { id: string; pts: Pt[]; closed: boolean; style: WallStyle; low?: boolean }
+
+export const LIGHT_KINDS = ["torch", "candle", "lantern", "fire", "embers", "magic", "fungus", "daylight"] as const;
+export type LightKind = (typeof LIGHT_KINDS)[number];
+export interface Light { id: string; kind: LightKind; x: number; y: number; bright: number; dim: number; color: string }
 
 export type DoorKind = "door" | "double" | "secret" | "grate" | "window" | "arch";
 /** Türen hängen an einem Wandsegment und wandern mit der Wand mit. */
@@ -41,6 +47,10 @@ export interface MapDoc {
   walls: Wall[];
   doors: Door[];
   items: Item[];
+  /** Fehlt bei Karten aus älteren Fassungen. */
+  lights?: Light[];
+  /** Dunkelheit der Szene, 0 bis 1. */
+  dark?: number;
   layers: Record<LayerId, { visible: boolean; locked: boolean }>;
 }
 
