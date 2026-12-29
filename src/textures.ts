@@ -1,0 +1,193 @@
+import { noise, rng } from "./noise";
+import type { TerrainId } from "./types";
+
+/** Eine Textur deckt 4 × 4 Felder ab und kachelt nahtlos. */
+export const TEX_CELLS = 4;
+const S = 512;
+
+export interface Terrain {
+  id: TerrainId; name: string; edge: string; edgeW: number;
+  /** Naturflächen bekommen unregelmäßige Ränder, gebaute bleiben gerade. */
+  rough: boolean;
+  /** Vertiefte Flächen bekommen einen Schatten nach innen. */
+  sunk?: string;
+  paint: (c: CanvasRenderingContext2D) => void;
+}
+
+type C = CanvasRenderingContext2D;
+type RGB = [number, number, number];
+const hex = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB;
+
+function wash(c: C, a: string, b: string, scale = 4, grain = 7, seed = 0) {
+  const img = c.createImageData(S, S), A = hex(a), B = hex(b), r = rng(seed + 9);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = (x / S) * scale, v = (y / S) * scale;
+    let n = noise(u + 0, v + 0, scale) * 0.55 + noise(u * 2, v * 2, scale * 2) * 0.28 + noise(u * 6, v * 6, scale * 6) * 0.17;
+    n = Math.max(0, Math.min(1, (n - 0.5) * 1.7 + 0.5));
+    const g = (r() - 0.5) * grain, i = (y * S + x) * 4;
+    for (let k = 0; k < 3; k++) img.data[i + k] = A[k] + (B[k] - A[k]) * n + g;
+    img.data[i + 3] = 255;
+  }
+  c.putImageData(img, 0, 0);
+}
+/** Zeichnet eine Marke mit Umlauf an den Rändern. */
+function wrap(c: C, x: number, y: number, r: number, f: () => void) {
+  for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+    const X = x + ox, Y = y + oy;
+    if (X + r < 0 || Y + r < 0 || X - r > S || Y - r > S) continue;
+    c.save(); c.translate(X, Y); f(); c.restore();
+  }
+}
+function scatter(c: C, n: number, seed: number, r: number, f: (rand: () => number) => void) {
+  const g = rng(seed);
+  for (let i = 0; i < n; i++) {
+    const x = g() * S, y = g() * S, s = Math.floor(g() * 1e9);
+    wrap(c, x, y, r, () => f(rng(s)));
+  }
+}
+function blob(c: C, r: number, rand: () => number, n = 8, j = 0.35) {
+  c.beginPath();
+  const p: [number, number][] = [];
+  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, q = r * (1 - j / 2 + rand() * j); p.push([Math.cos(a) * q, Math.sin(a) * q]); }
+  for (let i = 0; i < n; i++) {
+    const [x, y] = p[i], [x2, y2] = p[(i + 1) % n];
+    if (!i) c.moveTo((p[n - 1][0] + x) / 2, (p[n - 1][1] + y) / 2);
+    c.quadraticCurveTo(x, y, (x + x2) / 2, (y + y2) / 2);
+  }
+  c.closePath();
+}
+function pebbles(c: C, n: number, seed: number, fill: string, line: string, max = 6) {
+  scatter(c, n, seed, 12, (r) => { blob(c, 2 + r() * max, r, 6); c.fillStyle = fill; c.fill(); c.strokeStyle = line; c.lineWidth = 1.2; c.stroke(); });
+}
+function tufts(c: C, n: number, seed: number, col: string, len = 11) {
+  scatter(c, n, seed, 16, (r) => {
+    c.strokeStyle = col; c.lineWidth = 1.6; c.lineCap = "round"; c.beginPath();
+    for (let i = -1; i <= 1; i++) { c.moveTo(i * 2.4, 0); c.quadraticCurveTo(i * 3, -len * 0.5, i * (4 + r() * 3), -len * (0.7 + r() * 0.4)); }
+    c.stroke();
+  });
+}
+function cracks(c: C, n: number, seed: number, col: string, len = 40) {
+  scatter(c, n, seed, len * 1.6, (r) => {
+    let a = r() * 6.3, x = 0, y = 0; c.strokeStyle = col; c.lineWidth = 1.6; c.lineJoin = "round"; c.beginPath(); c.moveTo(0, 0);
+    for (let i = 0; i < 5; i++) { a += (r() - 0.5) * 1.3; x += Math.cos(a) * len / 5; y += Math.sin(a) * len / 5; c.lineTo(x, y); }
+    c.stroke();
+  });
+}
+function rr(c: C, x: number, y: number, w: number, h: number, r: number) { c.beginPath(); c.roundRect(x, y, w, h, r); }
+
+export const TERRAINS: Terrain[] = [
+  { id: "flagstone", name: "Steinplatten", edge: "#2b2b2c", edgeW: 0.05, rough: false, paint: (c) => {
+    c.fillStyle = "#5e5f5c"; c.fillRect(0, 0, S, S);
+    const r = rng(4), u = S / 8;
+    // Platten in 1×1- und 2×1-Verbänden
+    for (let y = 0; y < 8; y++) for (let x = 0, first = true; x < 8;) {
+      const wide = x < 7 && r() < 0.38 && !first ? 2 : 1; first = false;
+      const v = 138 + r() * 34, t = r() * 10;
+      rr(c, x * u + 2.5, y * u + 2.5, wide * u - 5, u - 5, 6);
+      c.fillStyle = `rgb(${v + t},${v + 3},${v - 8})`; c.fill();
+      c.strokeStyle = "rgba(255,255,245,.22)"; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(x * u + 6, (y + 1) * u - 8); c.lineTo(x * u + 6, y * u + 5); c.lineTo((x + wide) * u - 8, y * u + 5); c.stroke();
+      x += wide;
+    }
+    cracks(c, 9, 12, "rgba(50,50,48,.5)"); scatter(c, 260, 6, 4, (q) => { c.fillStyle = `rgba(40,40,38,${0.08 + q() * 0.14})`; c.fillRect(0, 0, 2.4, 2.4); });
+  } },
+  { id: "cobble", name: "Kopfsteinpflaster", edge: "#35312c", edgeW: 0.045, rough: false, paint: (c) => {
+    wash(c, "#59534a", "#69625a"); const r = rng(8), n = 16, u = S / n;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const v = 128 + r() * 44, sd = Math.floor(r() * 1e9);
+      wrap(c, (x + 0.5 + (y % 2) * 0.5) * u, (y + 0.5) * u, u, () => {
+        blob(c, u * 0.47, rng(sd), 7, 0.22); c.fillStyle = `rgb(${v + 6},${v},${v - 12})`; c.fill();
+        c.strokeStyle = "rgba(38,33,28,.55)"; c.lineWidth = 1.5; c.stroke();
+        c.fillStyle = "rgba(255,250,235,.13)"; c.beginPath(); c.arc(-u * 0.12, -u * 0.13, u * 0.17, 0, 7); c.fill();
+      });
+    }
+  } },
+  { id: "planks", name: "Holzdielen", edge: "#35210f", edgeW: 0.05, rough: false, paint: (c) => {
+    const r = rng(21), rows = 12, u = S / rows;
+    for (let y = 0; y < rows; y++) {
+      const off = r() * S, v = r();
+      for (const part of [0, 1]) {
+        const k = 0.9 + r() * 0.22, col = `rgb(${158 * k},${113 * k},${70 * k})`;
+        for (const o of [-S, 0, S]) { c.fillStyle = col; c.fillRect(off + (part * S) / 2 + o, y * u, S / 2, u); }
+      }
+      c.strokeStyle = "rgba(70,42,20,.28)"; c.lineWidth = 1.2;
+      for (let g = 0; g < 4; g++) { const gy = y * u + (g + 0.6) * u / 4.4; c.beginPath(); for (let x = 0; x <= S; x += 16) c.lineTo(x, gy + (noise((x / S) * 8, y * 3 + g + v, 8) - 0.5) * 7); c.stroke(); }
+      c.strokeStyle = "#4c2f18"; c.lineWidth = 2.4; c.beginPath(); c.moveTo(0, y * u); c.lineTo(S, y * u);
+      for (const e of [0, 1]) { const ex = (off + (e * S) / 2) % S; c.moveTo(ex, y * u); c.lineTo(ex, (y + 1) * u); }
+      c.stroke();
+      c.fillStyle = "#3c2512";
+      for (const e of [0, 1]) for (const dx of [-7, 7]) for (const dy of [0.28, 0.72]) wrap(c, (off + (e * S) / 2 + dx + S) % S, (y + dy) * u, 3, () => { c.beginPath(); c.arc(0, 0, 1.8, 0, 7); c.fill(); });
+    }
+  } },
+  { id: "cave", name: "Höhlenboden", edge: "#1f1b1c", edgeW: 0.07, rough: true, paint: (c) => {
+    wash(c, "#6d6560", "#8b827a", 4, 10); cracks(c, 14, 3, "rgba(45,38,36,.45)", 60); pebbles(c, 70, 5, "#978d84", "rgba(45,38,36,.6)", 5);
+  } },
+  { id: "rock", name: "Fels", edge: "#1a181b", edgeW: 0.06, rough: true, paint: (c) => {
+    wash(c, "#37343a", "#4a464b", 4, 8);
+    // Schraffur wie auf gezeichneten Dungeonplänen
+    scatter(c, 210, 17, 26, (r) => { c.rotate(Math.floor(r() * 4) * 0.785 + (r() - 0.5) * 0.3); c.strokeStyle = r() < 0.5 ? "rgba(18,16,20,.5)" : "rgba(150,144,150,.16)"; c.lineWidth = 2; c.lineCap = "round"; c.beginPath(); for (let i = -1; i <= 1; i++) { c.moveTo(-14 + r() * 5, i * 7); c.lineTo(13 - r() * 5, i * 7); } c.stroke(); });
+  } },
+  { id: "dirt", name: "Erde", edge: "#4a3522", edgeW: 0.03, rough: true, paint: (c) => {
+    wash(c, "#85674a", "#a38460", 4, 12); pebbles(c, 60, 15, "#b39a78", "rgba(70,48,30,.6)", 4);
+    scatter(c, 60, 16, 22, (r) => { c.rotate((r() - 0.5) * 0.5); c.strokeStyle = "rgba(78,54,34,.28)"; c.lineWidth = 2; c.beginPath(); c.moveTo(-16, 0); c.quadraticCurveTo(0, -4, 16, 0); c.stroke(); });
+  } },
+  { id: "grass", name: "Wiese", edge: "#3c4d27", edgeW: 0.03, rough: true, paint: (c) => {
+    wash(c, "#718b47", "#8fa65b", 4, 11); tufts(c, 130, 22, "rgba(62,84,36,.6)"); tufts(c, 60, 24, "rgba(190,200,120,.45)", 9);
+    scatter(c, 14, 25, 4, (r) => { c.fillStyle = r() < 0.5 ? "#efe6c4" : "#dfc05c"; for (let i = 0; i < 4; i++) { c.beginPath(); c.arc(Math.cos(i * 1.57) * 2, Math.sin(i * 1.57) * 2, 1.7, 0, 7); c.fill(); } });
+  } },
+  { id: "forest", name: "Waldboden", edge: "#2b3320", edgeW: 0.03, rough: true, paint: (c) => {
+    wash(c, "#4d5733", "#6b6a41", 4, 13); tufts(c, 60, 33, "rgba(36,48,24,.65)");
+    scatter(c, 170, 34, 9, (r) => { c.rotate(r() * 6.3); c.fillStyle = ["#8a6d3a", "#75512c", "#7b7f42", "#9a7b41"][Math.floor(r() * 4)]; c.globalAlpha = 0.75; c.beginPath(); c.ellipse(0, 0, 5, 2.3, 0, 0, 7); c.fill(); });
+  } },
+  { id: "sand", name: "Sand", edge: "#94784a", edgeW: 0.025, rough: true, paint: (c) => {
+    wash(c, "#d3ba84", "#e4cf9c", 4, 12);
+    scatter(c, 44, 41, 60, (r) => { c.strokeStyle = "rgba(150,118,68,.35)"; c.lineWidth = 2; c.lineCap = "round"; const w = 24 + r() * 26; c.beginPath(); c.moveTo(-w, 0); c.bezierCurveTo(-w / 3, -9, w / 3, 7, w, -2); c.stroke(); });
+    pebbles(c, 16, 42, "#c0a672", "rgba(130,100,60,.6)", 3);
+  } },
+  { id: "snow", name: "Schnee", edge: "#8b9fb0", edgeW: 0.035, rough: true, paint: (c) => {
+    wash(c, "#d5e0e7", "#f3f6f6", 4, 5);
+    scatter(c, 34, 51, 50, (r) => { c.strokeStyle = "rgba(130,155,178,.34)"; c.lineWidth = 2.4; c.lineCap = "round"; const w = 15 + r() * 26; c.beginPath(); c.moveTo(-w, 0); c.quadraticCurveTo(0, -9, w, 0); c.stroke(); });
+  } },
+  { id: "water", name: "Wasser", edge: "#d9d2b0", edgeW: 0.075, rough: true, sunk: "rgba(14,44,62,.75)", paint: (c) => {
+    wash(c, "#33728a", "#4b92a3", 4, 5);
+    scatter(c, 54, 61, 50, (r) => { c.strokeStyle = r() < 0.6 ? "rgba(205,232,230,.42)" : "rgba(20,62,82,.4)"; c.lineWidth = 2.2; c.lineCap = "round"; const w = 11 + r() * 17; c.beginPath(); c.moveTo(-w, 0); c.quadraticCurveTo(-w / 2, -6, 0, 0); c.quadraticCurveTo(w / 2, 6, w, 0); c.stroke(); });
+  } },
+  { id: "swamp", name: "Sumpf", edge: "#343a20", edgeW: 0.06, rough: true, sunk: "rgba(24,32,14,.7)", paint: (c) => {
+    wash(c, "#4f5a36", "#6d7443", 4, 10);
+    scatter(c, 26, 71, 40, (r) => { c.fillStyle = "rgba(40,58,46,.55)"; blob(c, 14 + r() * 22, r); c.fill(); });
+    scatter(c, 40, 72, 9, (r) => { c.fillStyle = "#8ba052"; c.beginPath(); c.arc(0, 0, 4 + r() * 3, 0.5, 6); c.lineTo(0, 0); c.fill(); });
+    tufts(c, 55, 73, "rgba(150,158,84,.7)", 16);
+  } },
+  { id: "lava", name: "Lava", edge: "#241313", edgeW: 0.1, rough: true, sunk: "rgba(110,14,6,.8)", paint: (c) => {
+    wash(c, "#d9481b", "#f7a531", 4, 8);
+    scatter(c, 34, 81, 40, (r) => { blob(c, 9 + r() * 24, r, 7, 0.5); c.fillStyle = "rgba(66,24,20,.86)"; c.fill(); c.strokeStyle = "rgba(255,214,110,.6)"; c.lineWidth = 2; c.stroke(); });
+  } },
+  { id: "chasm", name: "Abgrund", edge: "#77706a", edgeW: 0.06, rough: true, sunk: "rgba(0,0,0,.2)", paint: (c) => {
+    wash(c, "#0f0f15", "#1c1b25", 4, 4);
+    scatter(c, 40, 91, 30, (r) => { c.strokeStyle = "rgba(120,115,140,.13)"; c.lineWidth = 2; c.beginPath(); c.moveTo(0, -14); c.lineTo((r() - 0.5) * 6, 14); c.stroke(); });
+  } },
+];
+
+export const terrain = (id: TerrainId): Terrain => TERRAINS.find((t) => t.id === id)!;
+
+const cache = new Map<string, HTMLCanvasElement>();
+export function texture(id: TerrainId, size: 512 | 256 | 128 = 512): HTMLCanvasElement {
+  const key = id + size;
+  let t = cache.get(key);
+  if (!t) {
+    t = document.createElement("canvas"); t.width = t.height = size;
+    const c = t.getContext("2d")!;
+    if (size === 512) terrain(id).paint(c);
+    else { c.imageSmoothingQuality = "high"; c.drawImage(texture(id, (size * 2) as 512 | 256), 0, 0, size, size); }
+    cache.set(key, t);
+  }
+  return t;
+}
+
+/** Muster in Weltkoordinaten (Felder), passend zur Zielauflösung. */
+export function pattern(ctx: CanvasRenderingContext2D, id: TerrainId, ppc: number): CanvasPattern {
+  const size = ppc <= 40 ? 128 : ppc <= 80 ? 256 : 512;
+  const p = ctx.createPattern(texture(id, size), "repeat")!;
+  p.setTransform(new DOMMatrix().scale(TEX_CELLS / size));
+  return p;
+}

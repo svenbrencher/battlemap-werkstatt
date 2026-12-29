@@ -1,0 +1,164 @@
+import { Editor, type Settings, type Tool } from "./editor";
+import { openExport } from "./exporting";
+import { PRESETS } from "./presets";
+import { CATEGORIES, prop, PROPS, sprite, type Category, type PropDef } from "./props";
+import { WALLS } from "./render";
+import { thumbnail } from "./start";
+import { saveMap } from "./store";
+import { terrain, TERRAINS, texture } from "./textures";
+import { LAYERS, type Door, type DoorKind, type Item, type MapDoc, type Paint, type TerrainId, type Wall } from "./types";
+import { h, icon, segmented, toast } from "./ui";
+
+const TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Boden"], ["wall", "Wände"], ["door", "Türen"], ["library", "Elemente"], ["layers", "Ebenen"]];
+const DOORS: [DoorKind, string][] = [["door", "Tür"], ["double", "Doppeltür"], ["secret", "Geheimtür"], ["grate", "Gitter"], ["window", "Fenster"], ["arch", "Durchgang"]];
+
+export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
+  const pre = PRESETS.find((p) => p.id === doc.preset) ?? PRESETS[0];
+  const set: Settings = { tool: "select", paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, door: "door", stamp: null, snap: doc.grid.kind !== "none" };
+  let cat: Category | "Alle" = pre.cat, query = "", saveTimer = 0, dirty = false;
+
+  const canvas = h("canvas", { id: "map", tabIndex: 0, "aria-label": "Karte" });
+  const panel = h("section", { class: "panel", "aria-label": "Werkzeugoptionen" });
+  const actions = h("div", { class: "actions", role: "toolbar", "aria-label": "Ausgewähltes Element" });
+  const undo = h("button", { type: "button", class: "ico", "aria-label": "Rückgängig", title: "Rückgängig (⌘Z)", onclick: () => ed.undo() }, icon("undo"));
+  const redo = h("button", { type: "button", class: "ico", "aria-label": "Wiederholen", title: "Wiederholen (⇧⌘Z)", onclick: () => ed.redo() }, icon("redo"));
+  const name = h("input", { type: "text", class: "name", value: doc.name, "aria-label": "Name der Karte", maxLength: 80, onchange: () => { name.value = name.value.trim() || ed.doc.name; ed.patch({ name: name.value }); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") name.blur(); }, onfocus: () => name.select() });
+  const tools = h("nav", { class: "tools", "aria-label": "Werkzeuge" }, TOOLS.map(([id, label]) => h("button", { type: "button", "data-tool": id, onclick: () => pickTool(id) }, icon(id), label)));
+  root.replaceChildren(h("div", { class: "work" },
+    h("header", { class: "bar" }, h("button", { type: "button", class: "ico", "aria-label": "Zur Startseite", onclick: async () => { await save(); home(); } }, icon("back")), name, undo, redo,
+      h("button", { type: "button", class: "ico", "aria-label": "Ganze Karte zeigen", title: "Ganze Karte zeigen", onclick: () => ed.fit() }, icon("fit")),
+      h("button", { type: "button", class: "ico accent", "aria-label": "Exportieren", title: "Exportieren", onclick: () => openExport(ed.doc) }, icon("export"))),
+    h("div", { class: "stage" }, canvas, actions), panel, tools));
+
+  const ed = new Editor(canvas, doc, set);
+  ed.toast = toast;
+  ed.onChange = () => { dirty = true; clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1200); };
+  ed.onUI = refresh;
+  let failed = false;
+  async function save() {
+    if (!dirty) return; dirty = false; clearTimeout(saveTimer);
+    const d = ed.doc;
+    try { await saveMap({ id: d.id, name: d.name, updated: d.updated, doc: d, thumb: thumbnail(d) }); failed = false; }
+    catch { dirty = true; if (!failed) toast("Speichern im Browser klappt nicht. Sichere die Karte über Exportieren als Datei."); failed = true; }
+  }
+  const hide = () => { if (document.visibilityState === "hidden") void save(); };
+  document.addEventListener("visibilitychange", hide);
+  dirty = true; saveTimer = window.setTimeout(save, 600);
+  void navigator.storage?.persist?.();
+
+  function pickTool(t: Tool) {
+    set.tool = t; if (t !== "library") set.stamp = null;
+    if (t !== "select" && t !== "layers") ed.sel = null;
+    refresh(); panelView(); panel.scrollTo(0, 0); ed.draw();
+  }
+
+  function refresh() {
+    undo.disabled = !ed.canUndo; redo.disabled = !ed.canRedo;
+    tools.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === set.tool)));
+    drawActions(); if (set.tool === "layers") panelView();
+  }
+
+  function drawActions() {
+    const s = ed.sel, o = ed.selected(); actions.hidden = !s || !o; if (!s || !o) return;
+    if (actions.contains(document.activeElement) && document.activeElement?.matches("input")) return;
+    const b = (i: string, label: string, on: () => void) => h("button", { type: "button", class: "ico", "aria-label": label, title: label, onclick: on }, icon(i));
+    const pickOf = <T extends string>(label: string, opts: [T, string][], v: T, on: (v: T) => void) => h("select", { "aria-label": label, onchange: (e: Event) => { on((e.target as HTMLSelectElement).value as T); (e.target as HTMLElement).blur(); } }, opts.map(([k, t]) => h("option", { value: k, selected: k === v }, t)));
+    const kids: Node[] = [];
+    if (s.type === "item") {
+      const i = o as Item, d = prop(i.def)!;
+      if (i.layer === "creatures") kids.push(h("input", { type: "text", value: i.label ?? "", placeholder: d.name, "aria-label": "Beschriftung", maxLength: 24, onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); (e.target as HTMLElement).blur(); if (ed.doc.items.some((x) => x.id === i.id)) ed.updateItem(i.id, { label: v || undefined }); } }));
+      else kids.push(h("strong", null, d.name));
+      kids.push(b("rotate", "Um 45 Grad drehen", () => ed.updateItem(i.id, { rot: i.rot + Math.PI / 4 })), b("flip", "Spiegeln", () => ed.updateItem(i.id, { flip: !i.flip })), b("front", "Nach vorn holen", () => ed.order(true)), b("copy", "Duplizieren", () => ed.duplicate()));
+    } else if (s.type === "door") {
+      const d = o as Door;
+      kids.push(pickOf("Türart", DOORS, d.kind, (k) => ed.updateDoor(d.id, { kind: k })));
+      kids.push(segmented("Breite", [["1", "1 Feld"], ["2", "2 Felder"]], String(Math.round(d.len)), (v) => ed.updateDoor(d.id, { len: Number(v) })));
+      if (["door", "double", "grate"].includes(d.kind)) kids.push(b("open", d.open ? "Schließen" : "Öffnen", () => ed.updateDoor(d.id, { open: !d.open })));
+    } else { const w = o as Wall; kids.push(pickOf("Wandart", WALLS.map((x) => [x.id, x.name]), w.style, (k) => ed.updateWall(w.id, { style: k }))); }
+    kids.push(b("trash", "Löschen", () => ed.remove()));
+    actions.replaceChildren(...kids);
+  }
+
+  /* ---------- Optionen je Werkzeug ---------- */
+
+  const swatch = (id: TerrainId) => { const c = h("canvas", { width: 96, height: 96 }); c.getContext("2d")!.drawImage(texture(id, 256), 0, 0, 128, 128, 0, 0, 96, 96); return c; };
+  const snapBox = () => ed.doc.grid.kind !== "none" && h("label", { class: "check" }, h("input", { type: "checkbox", checked: set.snap, onchange: (e: Event) => { set.snap = (e.target as HTMLInputElement).checked; } }), h("span", null, "Einrasten"));
+  const tiles = (...k: Node[]) => h("div", { class: "tiles" }, ...k);
+  const repaint = () => { const x = panel.querySelector(".tiles")?.scrollLeft ?? 0, y = panel.scrollTop; panelView(); const t = panel.querySelector(".tiles"); if (t) t.scrollLeft = x; panel.scrollTop = y; };
+
+  function panelView() {
+    panel.dataset.tool = set.tool;
+    const kids: (Node | false)[] = [];
+    if (set.tool === "select") kids.push(h("p", { class: "hint" }, "Tippe ein Element, eine Wand oder eine Tür an. Mit zwei Fingern verschiebst und zoomst Du. Kurz mit zwei Fingern tippen macht den letzten Schritt rückgängig."), snapBox());
+    if (set.tool === "ground") {
+      const modes: [Settings["groundMode"], string][] = [["brush", "Pinsel"], ["cells", "Felder"]]; if (!ed.doc.grid.kind.startsWith("hex")) modes.push(["rect", "Rechteck"]);
+      kids.push(h("div", { class: "opts" }, segmented("Zeichenart", modes, set.groundMode, (v) => { set.groundMode = v; repaint(); }),
+        set.groundMode === "brush" && h("label", { class: "range" }, h("span", null, "Breite"), h("input", { type: "range", min: "0.5", max: "8", step: "0.5", value: String(set.brush), oninput: (e: Event) => { set.brush = Number((e.target as HTMLInputElement).value); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = String(set.brush).replace(".", ","); } }), h("output", null, String(set.brush).replace(".", ","))),
+        set.groundMode === "rect" && snapBox()));
+      const pick = (id: Paint, label: string, pic: Node) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.paint === id), onclick: () => { set.paint = id; repaint(); } }, pic, label);
+      kids.push(tiles(...TERRAINS.map((t) => pick(t.id, t.name, swatch(t.id))), pick("erase", `Radierer (${terrain(ed.doc.base).name})`, swatch(ed.doc.base))));
+    }
+    if (set.tool === "wall") {
+      kids.push(h("div", { class: "opts" }, segmented("Zeichenart", [["room", "Raum"], ["line", "Linie"], ["free", "Freihand"]], set.wallMode, (v) => { set.wallMode = v; repaint(); }), snapBox(),
+        set.wallMode !== "line" && h("label", { class: "pick" }, h("span", null, "Boden"), h("select", { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; set.roomFloor = (v || null) as TerrainId | null; } }, h("option", { value: "", selected: !set.roomFloor }, "nicht füllen"), TERRAINS.map((t) => h("option", { value: t.id, selected: t.id === set.roomFloor }, t.name))))));
+      kids.push(tiles(...WALLS.map((w) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.wallStyle === w.id), onclick: () => { set.wallStyle = w.id; repaint(); } }, h("span", { class: "bar-demo", style: `--f:${w.fill};--l:${w.line};--w:${w.w * 60}px` }), w.name))));
+    }
+    if (set.tool === "door") kids.push(h("p", { class: "hint" }, "Wähle eine Art und tippe auf eine Wand."), tiles(...DOORS.map(([k, t]) => h("button", { type: "button", class: "tile text", "aria-pressed": String(set.door === k), onclick: () => { set.door = k; repaint(); } }, icon("door"), t))));
+    if (set.tool === "library") {
+      const search = h("input", { type: "search", placeholder: "Elemente suchen", "aria-label": "Elemente suchen", value: query, oninput: () => { query = search.value; grid.replaceChildren(...found()); } });
+      const grid = tiles(...found());
+      kids.push(h("div", { class: "opts lib" }, search, h("div", { class: "chips", role: "group", "aria-label": "Kategorie" }, (["Alle", ...CATEGORIES] as const).map((c) => h("button", { type: "button", "aria-pressed": String(c === cat && !query), onclick: () => { cat = c; query = ""; panelView(); } }, c)))), grid);
+    }
+    if (set.tool === "layers") {
+      kids.push(h("ul", { class: "layers" }, LAYERS.map((l) => { const s = ed.doc.layers[l.id], put = (p: Partial<typeof s>) => { ed.sel = null; ed.patch({ layers: { ...ed.doc.layers, [l.id]: { ...s, ...p } } }); };
+        return h("li", { class: s.visible ? "" : "off" }, h("span", null, h("strong", null, l.name), h("small", null, l.hint)),
+          h("button", { type: "button", class: "ico", "aria-pressed": String(!s.visible), "aria-label": `${l.name} ${s.visible ? "ausblenden" : "einblenden"}`, onclick: () => put({ visible: !s.visible }) }, icon(s.visible ? "eye" : "eyeoff")),
+          h("button", { type: "button", class: "ico", "aria-pressed": String(s.locked), "aria-label": `${l.name} ${s.locked ? "entsperren" : "sperren"}`, onclick: () => put({ locked: !s.locked }) }, icon(s.locked ? "lock" : "unlock"))); })));
+      if (ed.doc.grid.kind !== "none") kids.push(h("label", { class: "check" }, h("input", { type: "checkbox", checked: ed.doc.grid.show, onchange: (e: Event) => ed.patch({ grid: { ...ed.doc.grid, show: (e.target as HTMLInputElement).checked } }) }), h("span", null, "Raster anzeigen")));
+    }
+    panel.replaceChildren(...(kids.filter(Boolean) as Node[]));
+  }
+
+  const found = () => {
+    const q = query.trim().toLowerCase(), l = PROPS.filter((p) => (q ? p.name.toLowerCase().includes(q) : cat === "Alle" || p.cat === cat));
+    return l.length ? l.map(propTile) : [h("p", { class: "hint" }, `Kein Element heißt „${query}“.`)];
+  };
+
+  function preview(p: PropDef): HTMLCanvasElement {
+    const c = h("canvas", { width: 144, height: 144 }), x = c.getContext("2d")!, s = sprite(p, p.w > 2 || p.h > 2 ? 80 : 160), k = 136 / Math.max(s.w, s.h, 1.1);
+    x.imageSmoothingQuality = "high"; x.drawImage(s.img, 72 - (s.w * k) / 2, 72 - (s.h * k) / 2, s.w * k, s.h * k); return c;
+  }
+
+  /** Antippen wählt das Element zum Stempeln, Ziehen legt es direkt auf die Karte. */
+  function propTile(p: PropDef): HTMLElement {
+    const b = h("button", { type: "button", class: "tile prop", "aria-pressed": String(set.stamp === p.id) }, preview(p), p.name);
+    let start: { x: number; y: number; id: number } | null = null, ghost: HTMLElement | null = null, dragged = false;
+    const end = (drop: boolean) => { ghost?.remove(); ghost = null; ed.dragEnd(drop); start = null; };
+    b.addEventListener("pointerdown", (e) => { if (e.button) return; start = { x: e.clientX, y: e.clientY, id: e.pointerId }; dragged = false;
+      // Schnelle Mausbewegungen verlassen die Kachel sonst, bevor das Ziehen erkannt ist. Finger sind ohnehin gebunden.
+      if (e.pointerType !== "touch") b.setPointerCapture(e.pointerId); });
+    b.addEventListener("pointermove", (e) => {
+      if (!start || e.pointerId !== start.id) return;
+      if (!ghost) {
+        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8) return;
+        b.setPointerCapture(e.pointerId); dragged = true; set.stamp = null; panel.querySelectorAll(".prop").forEach((q) => q.setAttribute("aria-pressed", "false"));
+        ghost = h("div", { class: "ghost" }, preview(p)); document.body.append(ghost);
+      }
+      // Auf Touchgeräten liegt das Element über dem Finger, sonst verdeckt er es.
+      const y = e.clientY - (e.pointerType === "touch" ? 44 : 0), over = ed.dragOver(p.id, e.clientX, y);
+      ghost.style.transform = `translate(${e.clientX}px, ${y}px)`; ghost.hidden = over;
+    });
+    b.addEventListener("pointerup", () => { if (ghost) end(true); else start = null; });
+    b.addEventListener("pointercancel", () => end(false));
+    b.addEventListener("click", () => {
+      if (dragged) { dragged = false; return; }
+      set.stamp = set.stamp === p.id ? null : p.id; ed.sel = null; panel.querySelectorAll(".prop").forEach((q) => q.setAttribute("aria-pressed", String(q === b && !!set.stamp))); refresh(); ed.draw();
+      if (set.stamp) toast(`Tippe auf die Karte, um „${p.name}“ zu setzen.`);
+    });
+    return b;
+  }
+
+  pickTool("library");
+  if (import.meta.env.DEV || new URLSearchParams(location.search).has("test")) (window as unknown as { ed: Editor }).ed = ed;
+  return () => { document.removeEventListener("visibilitychange", hide); clearTimeout(saveTimer); ed.destroy(); };
+}

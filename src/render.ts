@@ -1,0 +1,267 @@
+import { cellPoly, gridPath, worldSize } from "./grid";
+import { noise } from "./noise";
+import { prop, sprite } from "./props";
+import { pattern, TERRAINS, terrain } from "./textures";
+import type { Door, GroundOp, Item, MapDoc, Paint, Pt, TerrainId, Wall, WallStyle } from "./types";
+import { doorPose, segments, wallRuns, type DoorPose } from "./walls";
+
+type C = CanvasRenderingContext2D;
+export type Box = [number, number, number, number];
+
+/* ---------- Untergrund ---------- */
+
+export function opBox(op: GroundOp): Box {
+  const m = op.k === "stroke" ? op.w * 0.7 + 0.2 : op.k === "cells" ? 1.3 : 0.2;
+  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+  for (const [x, y] of op.k === "cells" ? op.cells : op.pts) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); }
+  return [a - m, b - m, c + m, d + m];
+}
+export const hits = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
+export function opPath(op: GroundOp, grid: MapDoc["grid"]): { path: Path2D; stroke: number } {
+  const p = new Path2D();
+  if (op.k === "cells") {
+    // Hexfelder sind gestaucht adressiert, daher über das Polygon statt über die Indizes zeichnen.
+    for (const [c, r] of op.cells) { cellPoly(grid.kind, c, r).forEach((v, i) => (i ? p.lineTo(...v) : p.moveTo(...v))); p.closePath(); }
+    return { path: p, stroke: 0 };
+  }
+  if (op.k === "poly") { op.pts.forEach((v, i) => (i ? p.lineTo(...v) : p.moveTo(...v))); p.closePath(); return { path: p, stroke: 0 }; }
+  const rough = op.t === "erase" || terrain(op.t).rough;
+  if (!rough) {
+    if (op.pts.length === 1) { p.arc(op.pts[0][0], op.pts[0][1], op.w / 2, 0, 7); return { path: p, stroke: 0 }; }
+    op.pts.forEach((v, i) => (i ? p.lineTo(...v) : p.moveTo(...v)));
+    return { path: p, stroke: op.w };
+  }
+  const R = op.w / 2, step = Math.max(0.06, op.w * 0.16);
+  const dot = (x: number, y: number) => { const r = R * (0.86 + 0.28 * noise(x * 1.7 + 50, y * 1.7 + 50)); p.moveTo(x + r, y); p.arc(x, y, r, 0, 6.2832); };
+  dot(...op.pts[0]);
+  for (let i = 1; i < op.pts.length; i++) {
+    const [a, b] = [op.pts[i - 1], op.pts[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / step));
+    for (let k = 1; k <= n; k++) dot(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n);
+  }
+  return { path: p, stroke: 0 };
+}
+
+const pathCache = new WeakMap<GroundOp, { path: Path2D; stroke: number; box: Box }>();
+export function cachedOp(op: GroundOp, grid: MapDoc["grid"]) {
+  let c = pathCache.get(op);
+  if (!c) {
+    c = { ...opPath(op, grid), box: opBox(op) };
+    if (op.k === "cells" && op.cells.length) {
+      const v = op.cells.flatMap(([a, b]) => cellPoly(grid.kind, a, b));
+      c.box = [Math.min(...v.map((q) => q[0])) - 0.2, Math.min(...v.map((q) => q[1])) - 0.2, Math.max(...v.map((q) => q[0])) + 0.2, Math.max(...v.map((q) => q[1])) + 0.2];
+    }
+    pathCache.set(op, c);
+  }
+  return c;
+}
+export function drawOp(c: C, o: { path: Path2D; stroke: number }) {
+  if (o.stroke) { c.lineWidth = o.stroke; c.lineCap = c.lineJoin = "round"; c.stroke(o.path); } else c.fill(o.path);
+}
+
+const pool: HTMLCanvasElement[] = [];
+function grab(size: number): HTMLCanvasElement {
+  const c = pool.pop() ?? document.createElement("canvas");
+  if (c.width !== size || c.height !== size) c.width = c.height = size;
+  else { const x = c.getContext("2d")!; x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = "source-over"; x.globalAlpha = 1; x.shadowColor = "transparent"; x.clearRect(0, 0, size, size); }
+  return c;
+}
+const MARGIN = 0.5;
+
+/** Rendert einen quadratischen Ausschnitt (n Felder) des Untergrunds in out. */
+export function renderGround(doc: MapDoc, x0: number, y0: number, n: number, ppc: number, out: HTMLCanvasElement) {
+  const size = Math.round((n + MARGIN * 2) * ppc), m = Math.round(MARGIN * ppc);
+  out.width = out.height = Math.round(n * ppc);
+  const o = out.getContext("2d")!;
+  const view: Box = [x0 - MARGIN, y0 - MARGIN, x0 + n + MARGIN, y0 + n + MARGIN];
+  const world = (c: C, dx = 0, dy = 0) => c.setTransform(ppc, 0, 0, ppc, (MARGIN - x0) * ppc + dx, (MARGIN - y0) * ppc + dy);
+  const masks = new Map<TerrainId, HTMLCanvasElement>();
+  for (const op of doc.ground) {
+    const p = cachedOp(op, doc.grid);
+    if (!hits(p.box, view)) continue;
+    const t: TerrainId = op.t === "erase" ? doc.base : op.t;
+    if (t !== doc.base && !masks.has(t)) masks.set(t, grab(size));
+    for (const [id, cv] of masks) {
+      const c = cv.getContext("2d")!; world(c);
+      c.globalCompositeOperation = id === t ? "source-over" : "destination-out"; c.fillStyle = c.strokeStyle = "#000";
+      drawOp(c, p);
+    }
+  }
+  const paint = (c: C, id: TerrainId) => { world(c); c.fillStyle = pattern(c, id, ppc); c.fillRect(view[0], view[1], n + 1, n + 1); };
+  o.setTransform(ppc, 0, 0, ppc, -x0 * ppc, -y0 * ppc);
+  o.fillStyle = pattern(o, doc.base, ppc); o.fillRect(x0, y0, n, n);
+  o.setTransform(1, 0, 0, 1, 0, 0);
+  for (const T of TERRAINS) {
+    const mask = masks.get(T.id);
+    if (!mask) continue;
+    // Kontur: die eingefärbte Maske ringsum versetzt
+    const tmp = grab(size), tc = tmp.getContext("2d")!;
+    tc.setTransform(1, 0, 0, 1, 0, 0); tc.drawImage(mask, 0, 0); tc.globalCompositeOperation = "source-in"; tc.fillStyle = T.edge; tc.fillRect(0, 0, size, size);
+    const e = T.edgeW * ppc;
+    for (let i = 0; i < 12; i++) o.drawImage(tmp, Math.cos(i * 0.5236) * e - m, Math.sin(i * 0.5236) * e - m);
+    const mc = mask.getContext("2d")!;
+    if (T.sunk) {
+      // Schatten nach innen: die Umkehrung der Maske wirft ihn, die Maske beschneidet ihn
+      const inv = tc; inv.globalCompositeOperation = "source-over"; inv.fillStyle = "#000"; inv.fillRect(0, 0, size, size);
+      inv.globalCompositeOperation = "destination-out"; inv.drawImage(mask, 0, 0);
+      mc.globalCompositeOperation = "source-in"; paint(mc, T.id);
+      mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalCompositeOperation = "source-atop";
+      mc.shadowColor = T.sunk; mc.shadowBlur = 0.34 * ppc; mc.shadowOffsetX = mc.shadowOffsetY = 0.09 * ppc;
+      mc.drawImage(tmp, 0, 0); mc.shadowColor = "transparent"; mc.shadowBlur = mc.shadowOffsetX = mc.shadowOffsetY = 0;
+    } else { mc.globalCompositeOperation = "source-in"; paint(mc, T.id); }
+    o.drawImage(mask, -m, -m);
+    pool.push(tmp);
+  }
+  for (const cv of masks.values()) pool.push(cv);
+  if (pool.length > 10) pool.length = 10;
+}
+
+/** Vorschau eines noch laufenden Pinselstrichs direkt in Weltkoordinaten. */
+export function previewOp(c: C, op: GroundOp, doc: MapDoc, ppc: number) {
+  const t: Paint = op.t === "erase" ? doc.base : op.t;
+  c.fillStyle = c.strokeStyle = pattern(c, t, ppc);
+  drawOp(c, opPath(op, doc.grid));
+}
+
+/* ---------- Wände und Türen ---------- */
+
+export const WALLS: { id: WallStyle; name: string; w: number; fill: string; line: string; joint?: string }[] = [
+  { id: "stone", name: "Mauer", w: 0.26, fill: "#a5a298", line: "#221e1f", joint: "rgba(48,46,45,.6)" },
+  { id: "wood", name: "Holzwand", w: 0.18, fill: "#8d5f36", line: "#2b1a0d", joint: "rgba(52,30,13,.65)" },
+  { id: "cave", name: "Felswand", w: 0.38, fill: "#4a464b", line: "#141216" },
+  { id: "hedge", name: "Hecke", w: 0.46, fill: "#5f7d3a", line: "#25341a" },
+];
+const styleOf = (s: WallStyle) => WALLS.find((w) => w.id === s)!;
+
+const wob = (x: number, y: number, a: number): Pt => [x + (noise(x * 2.3 + 9, y * 2.3 + 4) - 0.5) * a, y + (noise(x * 2.3 + 70, y * 2.3 + 31) - 0.5) * a];
+
+function runPath(runs: ReturnType<typeof wallRuns>, style: WallStyle, ext: number): Path2D {
+  const p = new Path2D(), organic = style === "cave" || style === "hedge";
+  for (const r of runs) {
+    let pts = r.pts.slice();
+    if (!r.closed && !organic) {
+      const push = (a: Pt, b: Pt): Pt => { const L = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; return [a[0] + ((a[0] - b[0]) / L) * ext, a[1] + ((a[1] - b[1]) / L) * ext]; };
+      if (r.freeA) pts[0] = push(pts[0], pts[1]);
+      if (r.freeB) pts[pts.length - 1] = push(pts[pts.length - 1], pts[pts.length - 2]);
+    }
+    if (organic) {
+      const src = r.closed ? [...pts, pts[0]] : pts, q: Pt[] = [];
+      for (let i = 0; i + 1 < src.length; i++) {
+        const [a, b] = [src[i], src[i + 1]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.3));
+        for (let k = 0; k < n; k++) q.push(wob(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n, 0.22));
+      }
+      if (!r.closed) q.push(wob(...src[src.length - 1], 0.22));
+      pts = q;
+    }
+    pts.forEach((v, i) => (i ? p.lineTo(...v) : p.moveTo(...v)));
+    if (r.closed) p.closePath();
+  }
+  return p;
+}
+
+export interface WallView { secret: boolean }
+
+export function drawWalls(c: C, walls: Wall[], doors: Door[], opt: WallView) {
+  const posed = doors.map((d) => ({ d, p: doorPose(d, walls) })).filter((x): x is { d: Door; p: DoorPose } => !!x.p);
+  // Auf der Karte für die Spielenden sieht eine Geheimtür aus wie durchgehende Wand.
+  const cuts = posed.filter((x) => x.d.kind !== "secret").map((x) => x.p);
+  const groups = WALLS.map((s) => ({ s, path: new Path2D(), any: false }));
+  for (const w of walls) {
+    const g = groups.find((q) => q.s.id === w.style)!;
+    g.path.addPath(runPath(wallRuns(w, cuts), w.style, g.s.w / 2)); g.any = true;
+  }
+  const organic = (s: WallStyle) => s === "cave" || s === "hedge";
+  const pen = (s: WallStyle) => { c.lineCap = organic(s) ? "round" : "butt"; c.lineJoin = organic(s) ? "round" : "miter"; c.miterLimit = 4; };
+  c.save(); c.translate(0.1, 0.12); c.strokeStyle = "rgba(14,10,16,.32)";
+  for (const g of groups) if (g.any) { pen(g.s.id); c.lineWidth = g.s.w + 0.08; c.stroke(g.path); }
+  c.restore();
+  for (const g of groups) if (g.any) { pen(g.s.id); c.strokeStyle = g.s.line; c.lineWidth = g.s.w + 0.08; c.stroke(g.path); }
+  for (const g of groups) if (g.any) {
+    pen(g.s.id); c.strokeStyle = g.s.fill; c.lineWidth = g.s.w; c.stroke(g.path);
+    if (g.s.joint) {
+      c.strokeStyle = g.s.joint; c.lineWidth = g.s.w; c.lineCap = "butt"; c.setLineDash([0.03, g.s.id === "wood" ? 0.72 : 0.42]); c.stroke(g.path); c.setLineDash([]);
+    } else {
+      c.strokeStyle = g.s.id === "hedge" ? "rgba(150,176,88,.75)" : "rgba(120,113,120,.55)"; c.lineWidth = g.s.w * 0.36; c.setLineDash([0.12, 0.17]); c.stroke(g.path); c.setLineDash([]);
+    }
+  }
+  for (const { d, p } of posed) drawDoor(c, d, p, styleOf(walls.find((w) => w.id === d.wall)!.style).w, opt);
+}
+
+function drawDoor(c: C, d: Door, p: DoorPose, ww: number, opt: WallView) {
+  if (d.kind === "secret" && !opt.secret) return;
+  c.save(); c.translate(p.x, p.y); c.rotate(p.ang);
+  const h = p.half, INK = "#231811";
+  const rect = (x: number, y: number, w: number, hh: number, f: string, lw = 0.035) => { c.beginPath(); c.roundRect(x, y, w, hh, 0.02); c.fillStyle = f; c.fill(); c.strokeStyle = INK; c.lineWidth = lw; c.stroke(); };
+  if (d.kind === "secret") {
+    c.setLineDash([0.1, 0.07]); c.strokeStyle = "#e0b040"; c.lineWidth = 0.055; c.strokeRect(-h, -ww / 2 - 0.03, h * 2, ww + 0.06); c.setLineDash([]);
+    c.restore(); return;
+  }
+  for (const s of [-1, 1]) rect(s * h - 0.06, -ww / 2 - 0.05, 0.12, ww + 0.1, "#77716a");
+  if (d.kind === "door" || d.kind === "double") {
+    const leaves = d.kind === "double" ? [[-h, 1], [h, -1]] : [[-h, 1]], len = d.kind === "double" ? h : h * 2;
+    for (const [x, dir] of leaves) {
+      c.save(); c.translate(x, 0); c.scale(dir, 1); if (d.open) c.rotate(-1.35);
+      rect(0.05, -0.075, len - (d.kind === "double" ? 0.06 : 0.1), 0.15, "#a06a38", 0.04);
+      c.fillStyle = "#4b4f54"; for (const q of [0.18, 0.72]) c.fillRect(0.05 + (len - 0.12) * q, -0.075, 0.05, 0.15);
+      c.fillStyle = "#dcae45"; c.beginPath(); c.arc(len - 0.17, 0, 0.035, 0, 7); c.fill();
+      c.restore();
+    }
+  } else if (d.kind === "window") {
+    rect(-h + 0.06, -0.06, h * 2 - 0.12, 0.12, "#a9cdd4", 0.03); c.beginPath(); c.moveTo(0, -0.06); c.lineTo(0, 0.06); c.stroke();
+  } else if (d.kind === "grate") {
+    c.strokeStyle = INK; c.lineWidth = 0.05; c.beginPath(); c.moveTo(-h, 0); c.lineTo(h, 0); c.stroke();
+    const n = Math.max(3, Math.round(h * 9)); for (let i = 0; i < n; i++) { c.beginPath(); c.arc(-h + 0.1 + ((h * 2 - 0.2) * i) / (n - 1), 0, 0.048, 0, 7); c.fillStyle = "#6a7078"; c.fill(); c.lineWidth = 0.024; c.stroke(); }
+  }
+  c.restore();
+}
+
+/* ---------- Elemente ---------- */
+
+export function drawItem(c: C, it: Item, ppc: number, label = true) {
+  const d = prop(it.def);
+  if (!d) return;
+  const s = sprite(d, ppc * it.s), put = (img: HTMLCanvasElement, dx: number, dy: number) => {
+    c.save(); c.translate(it.x + dx, it.y + dy); c.rotate(it.rot); c.scale(it.s * (it.flip ? -1 : 1), it.s); c.drawImage(img, -s.w / 2, -s.h / 2, s.w, s.h); c.restore();
+  };
+  if (s.shadow) { c.globalAlpha = 0.3; put(s.shadow, d.tall * 0.8 * it.s, d.tall * it.s); c.globalAlpha = 1; }
+  put(s.img, 0, 0);
+  if (label && it.label) {
+    const y = it.y + (d.h / 2) * it.s + 0.14;
+    c.font = "700 0.27px 'Alegreya Sans', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+    c.lineJoin = "round"; c.strokeStyle = "rgba(244,239,222,.94)"; c.lineWidth = 0.1; c.strokeText(it.label, it.x, y); c.fillStyle = "#241c18"; c.fillText(it.label, it.x, y);
+  }
+}
+
+export interface SceneOptions { grid: boolean; secret: boolean; static: boolean; objects: boolean; creatures: boolean }
+
+/** Alles über dem Untergrund, in Weltkoordinaten. */
+export function drawScene(c: C, doc: MapDoc, o: SceneOptions, view: Box, ppc: number) {
+  if (o.grid && doc.grid.kind !== "none") {
+    const g = gridPath(doc.grid, ...view);
+    c.lineCap = "butt"; c.strokeStyle = "rgba(250,246,230,.16)"; c.lineWidth = Math.max(0.045, 2.4 / ppc); c.stroke(g);
+    c.strokeStyle = "rgba(18,14,20,.42)"; c.lineWidth = Math.max(0.018, 1 / ppc); c.stroke(g);
+  }
+  const seen = (i: Item) => { const d = prop(i.def); if (!d) return false; const r = Math.hypot(d.w, d.h) * i.s * 0.6 + 0.4; return hits([i.x - r, i.y - r, i.x + r, i.y + r], view); };
+  if (o.static) { drawWalls(c, doc.walls, doc.doors, { secret: o.secret }); for (const i of doc.items) if (i.layer === "static" && seen(i)) drawItem(c, i, ppc); }
+  if (o.objects) for (const i of doc.items) if (i.layer === "objects" && seen(i)) drawItem(c, i, ppc);
+  if (o.creatures) for (const i of doc.items) if (i.layer === "creatures" && seen(i)) drawItem(c, i, ppc);
+}
+
+/** Ganze Karte in ein Bild. Der Untergrund entsteht kachelweise, das schont den Speicher auf dem iPhone. */
+export function renderMap(doc: MapDoc, ppc: number, o: SceneOptions & { ground?: boolean }): HTMLCanvasElement {
+  const { w, h } = worldSize(doc.grid), cv = document.createElement("canvas");
+  cv.width = Math.round(w * ppc); cv.height = Math.round(h * ppc);
+  const c = cv.getContext("2d")!;
+  if (o.ground !== false) {
+    const n = Math.max(1, Math.floor(768 / ppc)), tile = document.createElement("canvas");
+    for (let y = 0; y < h; y += n) for (let x = 0; x < w; x += n) { renderGround(doc, x, y, n, ppc, tile); c.drawImage(tile, x * ppc, y * ppc); }
+  }
+  c.setTransform(ppc, 0, 0, ppc, 0, 0);
+  drawScene(c, doc, o, [0, 0, w, h], ppc);
+  return cv;
+}
+
+export function wallBox(w: Wall): Box {
+  const xs = segments(w).flatMap(([a, b]) => [a[0], b[0]]), ys = segments(w).flatMap(([a, b]) => [a[1], b[1]]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}

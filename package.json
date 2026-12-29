@@ -1,0 +1,21 @@
+{
+  "name": "battlemap-werkstatt",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource-variable/grenze-gotisch": "^6.0.1",
+    "@fontsource/alegreya-sans": "^6.0.1"
+  }
+}

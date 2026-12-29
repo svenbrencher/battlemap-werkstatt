@@ -1,0 +1,541 @@
+import { cellAt, snapItem, snapVertex, worldSize } from "./grid";
+import { prop } from "./props";
+import { cachedOp, drawItem, drawScene, hits, previewOp, renderGround, wallBox, type Box } from "./render";
+import { uid, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type MapDoc, type Paint, type Pt, type TerrainId, type Wall, type WallStyle } from "./types";
+import { doorPose, nearestOnWalls, segments, simplify } from "./walls";
+
+export type Tool = "select" | "ground" | "wall" | "door" | "library" | "layers";
+export type Selection = { type: "item" | "wall" | "door"; id: string } | null;
+
+export interface Settings {
+  tool: Tool;
+  paint: Paint; groundMode: "brush" | "cells" | "rect"; brush: number;
+  wallStyle: WallStyle; wallMode: "room" | "line" | "free"; roomFloor: TerrainId | null;
+  door: DoorKind; stamp: string | null; snap: boolean;
+}
+
+type Gesture =
+  | { k: "none" }
+  | { k: "pan"; x: number; y: number; moved: boolean; tap: boolean }
+  | { k: "pinch"; d: number; x: number; y: number }
+  | { k: "op"; op: GroundOp; start: Pt; seen: Set<string> }
+  | { k: "wall"; pts: Pt[]; rect: boolean; free: boolean }
+  | { k: "move"; start: Pt; orig: Item | Wall | Door; moved: boolean }
+  | { k: "rotate"; orig: Item }
+  | { k: "scale"; orig: Item; d0: number };
+
+const LODS = [32, 64, 128], CHUNK = 512;
+interface Chunk { cv: HTMLCanvasElement; dirty: boolean; used: number }
+
+export class Editor {
+  doc: MapDoc;
+  sel: Selection = null;
+  set: Settings;
+  /** Kamera: Bildschirmposition des Weltursprungs und CSS-Pixel je Feld. */
+  view = { x: 0, y: 0, z: 40 };
+  onUI: () => void = () => {};
+  onChange: () => void = () => {};
+  toast: (t: string) => void = () => {};
+
+  private past: MapDoc[] = [];
+  private future: MapDoc[] = [];
+  private ctx: CanvasRenderingContext2D;
+  private chunks = new Map<string, Chunk>();
+  private frame = 0;
+  private tick = 0;
+  private dpr = 1;
+  private size = { w: 0, h: 0 };
+  private touches = new Map<number, Pt>();
+  private g: Gesture = { k: "none" };
+  private blocked = false;
+  private tap = { n: 0, t: 0, moved: false };
+  private pen = false;
+  private space = false;
+  private ghost: Item | null = null;
+  private live: MapDoc | null = null;
+  private stop = new AbortController();
+  private fitted = false;
+  private table: CanvasPattern | null = null;
+
+  constructor(public canvas: HTMLCanvasElement, doc: MapDoc, settings: Settings) {
+    this.doc = doc; this.set = settings;
+    this.ctx = canvas.getContext("2d", { alpha: false })!;
+    const o = { signal: this.stop.signal }, np = { signal: this.stop.signal, passive: false };
+    canvas.addEventListener("pointerdown", this.down, o);
+    canvas.addEventListener("pointermove", this.move, o);
+    canvas.addEventListener("pointerup", this.up, o);
+    canvas.addEventListener("pointercancel", this.cancel, o);
+    canvas.addEventListener("wheel", this.wheel, np);
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault(), np);
+    // Safari auf dem Mac meldet die Trackpad-Zoomgeste nur über diese Ereignisse.
+    let gz = 1;
+    canvas.addEventListener("gesturestart", (e) => { e.preventDefault(); gz = 1; }, np);
+    canvas.addEventListener("gesturechange", (e) => {
+      e.preventDefault(); if (this.touches.size) return;
+      const v = e as Event & { scale: number; clientX: number; clientY: number }, r = canvas.getBoundingClientRect();
+      this.zoomAt(v.clientX - r.left, v.clientY - r.top, v.scale / gz); gz = v.scale;
+    }, np);
+    addEventListener("keydown", this.key, o);
+    addEventListener("keyup", (e) => { if (e.code === "Space") this.space = false; }, o);
+    const ro = new ResizeObserver(() => this.resize()); ro.observe(canvas); this.stop.signal.addEventListener("abort", () => ro.disconnect());
+    this.resize();
+  }
+  destroy() { this.stop.abort(); cancelAnimationFrame(this.frame); this.chunks.clear(); }
+
+  /* ---------- Zustand ---------- */
+
+  commit(next: MapDoc) {
+    this.past.push(this.doc); if (this.past.length > 150) this.past.shift();
+    this.future = []; this.apply(next);
+  }
+  private apply(next: MapDoc) {
+    this.invalidate(this.doc.ground, next.ground);
+    this.doc = { ...next, updated: Date.now() };
+    if (this.sel && !this.selected()) this.sel = null;
+    this.onChange(); this.onUI(); this.draw();
+  }
+  /** Änderungen, die nicht in den Verlauf gehören: Name, Sichtbarkeit, Raster. */
+  patch(p: Partial<MapDoc>) { this.doc = { ...this.doc, ...p, updated: Date.now() }; this.onChange(); this.onUI(); this.draw(); }
+  private step(from: MapDoc[], to: MapDoc[]) {
+    const d = from.pop(); if (!d) return;
+    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid });
+  }
+  undo() { this.step(this.past, this.future); }
+  redo() { this.step(this.future, this.past); }
+  get canUndo() { return this.past.length > 0; }
+  get canRedo() { return this.future.length > 0; }
+
+  selected(): Item | Wall | Door | undefined {
+    const s = this.sel; if (!s) return;
+    return s.type === "item" ? this.doc.items.find((i) => i.id === s.id) : s.type === "wall" ? this.doc.walls.find((i) => i.id === s.id) : this.doc.doors.find((i) => i.id === s.id);
+  }
+  select(s: Selection) { this.sel = s; this.onUI(); this.draw(); }
+  updateItem(id: string, p: Partial<Item>) { this.commit({ ...this.doc, items: this.doc.items.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
+  updateDoor(id: string, p: Partial<Door>) { this.commit({ ...this.doc, doors: this.doc.doors.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
+  updateWall(id: string, p: Partial<Wall>) { this.commit({ ...this.doc, walls: this.doc.walls.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
+  remove() {
+    const s = this.sel; if (!s) return; this.sel = null; const d = this.doc;
+    if (s.type === "item") this.commit({ ...d, items: d.items.filter((i) => i.id !== s.id) });
+    else if (s.type === "door") this.commit({ ...d, doors: d.doors.filter((i) => i.id !== s.id) });
+    else this.commit({ ...d, walls: d.walls.filter((i) => i.id !== s.id), doors: d.doors.filter((x) => x.wall !== s.id) });
+  }
+  duplicate() {
+    const i = this.selected(); if (this.sel?.type !== "item" || !i) return;
+    const n = { ...(i as Item), id: uid(), x: (i as Item).x + 1 }; this.sel = { type: "item", id: n.id };
+    this.commit({ ...this.doc, items: [...this.doc.items, n] });
+  }
+  order(front: boolean) {
+    const i = this.selected() as Item | undefined; if (this.sel?.type !== "item" || !i) return;
+    const rest = this.doc.items.filter((x) => x !== i); this.commit({ ...this.doc, items: front ? [...rest, i] : [i, ...rest] });
+  }
+  usable(l: LayerId): boolean {
+    const s = this.doc.layers[l], name = { ground: "Untergrund", static: "Statische Elemente", objects: "Bewegliche Objekte", creatures: "Kreaturen" }[l];
+    if (s.locked) { this.toast(`Die Ebene „${name}“ ist gesperrt.`); return false; }
+    if (!s.visible) { this.toast(`Die Ebene „${name}“ ist ausgeblendet.`); return false; }
+    return true;
+  }
+
+  /* ---------- Bibliothek: Ziehen und Stempeln ---------- */
+
+  private makeItem(def: string, p: Pt): Item {
+    const d = prop(def)!; const [x, y] = snapItem(this.doc.grid.kind, p, d.w, d.h, this.set.snap);
+    return { id: uid(), def, layer: d.layer, x, y, s: 1, rot: 0, flip: false };
+  }
+  private inside(p: Pt) { const { w, h } = worldSize(this.doc.grid); return p[0] >= 0 && p[1] >= 0 && p[0] <= w && p[1] <= h; }
+  dragOver(def: string, clientX: number, clientY: number): boolean {
+    const p = this.toWorld(clientX, clientY), over = document.elementFromPoint(clientX, clientY) === this.canvas && this.inside(p);
+    this.ghost = over ? this.makeItem(def, p) : null; this.draw(); return over;
+  }
+  dragEnd(drop: boolean) { const g = this.ghost; this.ghost = null; if (drop && g) this.place(g); this.draw(); }
+  place(i: Item) { if (!this.usable(i.layer)) return; this.sel = { type: "item", id: i.id }; this.commit({ ...this.doc, items: [...this.doc.items, i] }); }
+
+  /* ---------- Kamera ---------- */
+
+  toWorld(cx: number, cy: number): Pt { const r = this.canvas.getBoundingClientRect(); return [(cx - r.left - this.view.x) / this.view.z, (cy - r.top - this.view.y) / this.view.z]; }
+  private resize() {
+    const r = this.canvas.getBoundingClientRect(); if (!r.width || !r.height) return;
+    const old = this.size; this.dpr = Math.min(3, devicePixelRatio || 1); this.size = { w: r.width, h: r.height };
+    this.canvas.width = Math.round(r.width * this.dpr); this.canvas.height = Math.round(r.height * this.dpr);
+    if (!this.fitted) { this.fit(); this.fitted = true; }
+    else { this.view.x += (r.width - old.w) / 2; this.view.y += (r.height - old.h) / 2; }
+    this.paint();
+  }
+  fit() {
+    const { w, h } = worldSize(this.doc.grid), pad = Math.min(28, this.size.w * 0.04);
+    const z = Math.min((this.size.w - pad * 2) / w, (this.size.h - pad * 2) / h);
+    this.view = { z, x: (this.size.w - w * z) / 2, y: (this.size.h - h * z) / 2 }; this.draw();
+  }
+  zoomAt(x: number, y: number, f: number) {
+    const z = Math.max(6, Math.min(260, this.view.z * f)), k = z / this.view.z;
+    this.view.x = x - (x - this.view.x) * k; this.view.y = y - (y - this.view.y) * k; this.view.z = z; this.clampView(); this.draw();
+  }
+  private pan(dx: number, dy: number) { this.view.x += dx; this.view.y += dy; this.clampView(); this.draw(); }
+  /** Die Karte darf den Bildschirm nie ganz verlassen. */
+  private clampView() {
+    const { w, h } = worldSize(this.doc.grid), v = this.view, m = 70;
+    v.x = Math.max(m - w * v.z, Math.min(this.size.w - m, v.x)); v.y = Math.max(m - h * v.z, Math.min(this.size.h - m, v.y));
+  }
+  private wheel = (e: WheelEvent) => {
+    e.preventDefault(); const r = this.canvas.getBoundingClientRect(), u = e.deltaMode === 1 ? 20 : 1;
+    if (e.ctrlKey || e.metaKey) this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * u * 0.01));
+    else this.pan(-e.deltaX * u, -e.deltaY * u);
+  };
+
+  /* ---------- Zeiger ---------- */
+
+  private handles(): { rot: Pt; scale: Pt } | null {
+    const i = this.selected() as Item | undefined, d = i && this.sel?.type === "item" ? prop(i.def) : null;
+    if (!i || !d) return null;
+    const hw = (d.w / 2) * i.s, hh = (d.h / 2) * i.s, off = 30 / this.view.z, c = Math.cos(i.rot), s = Math.sin(i.rot);
+    const at = (x: number, y: number): Pt => [i.x + x * c - y * s, i.y + x * s + y * c];
+    return { rot: at(0, -hh - off), scale: at(hw + 8 / this.view.z, hh + 8 / this.view.z) };
+  }
+  private free(l: LayerId) { return this.doc.layers[l].visible && !this.doc.layers[l].locked; }
+  private pick(p: Pt): Selection {
+    const tol = 14 / this.view.z;
+    const items = (l: LayerId) => {
+      if (!this.free(l)) return null;
+      for (let n = this.doc.items.length - 1; n >= 0; n--) {
+        const i = this.doc.items[n], d = prop(i.def); if (i.layer !== l || !d) continue;
+        const dx = p[0] - i.x, dy = p[1] - i.y, c = Math.cos(-i.rot), s = Math.sin(-i.rot);
+        if (Math.abs(dx * c - dy * s) <= Math.max((d.w / 2) * i.s, tol) && Math.abs(dx * s + dy * c) <= Math.max((d.h / 2) * i.s, tol)) return { type: "item" as const, id: i.id };
+      }
+      return null;
+    };
+    const top = items("creatures") ?? items("objects"); if (top) return top;
+    if (this.free("static")) {
+      for (const d of this.doc.doors) { const q = doorPose(d, this.doc.walls); if (q && Math.hypot(q.x - p[0], q.y - p[1]) < Math.max(q.half, tol)) return { type: "door", id: d.id }; }
+      const it = items("static"); if (it) return it;
+      const n = nearestOnWalls(this.doc.walls, p); if (n && n.dist < Math.max(0.2, tol)) return { type: "wall", id: n.wall.id };
+    }
+    return null;
+  }
+
+  private down = (e: PointerEvent) => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    this.canvas.setPointerCapture(e.pointerId);
+    const r = this.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (e.pointerType === "pen") this.pen = true;
+    if (e.pointerType === "touch") {
+      if (!this.touches.size) this.tap = { n: 0, t: performance.now(), moved: false };
+      this.touches.set(e.pointerId, [x, y]); this.tap.n = Math.max(this.tap.n, this.touches.size);
+      if (this.touches.size >= 2) { this.live = null; this.g = { k: "pinch", ...this.pinch() }; this.blocked = true; this.draw(); return; }
+    }
+    if (this.blocked) return;
+    const p = this.toWorld(e.clientX, e.clientY), t = this.set.tool;
+    const panning = e.button === 1 || e.button === 2 || this.space;
+    // Sobald ein Stift benutzt wurde, zeichnet nur noch der Stift und der Finger verschiebt.
+    const finger = this.pen && e.pointerType === "touch" && (t === "ground" || t === "wall");
+    if (panning || finger) { this.g = { k: "pan", x, y, moved: false, tap: false }; return; }
+    if (t === "ground") { if (this.usable("ground")) this.startPaint(p); }
+    else if (t === "wall") { if (this.usable("static")) this.startWall(p); }
+    else this.startSelect(p, x, y);
+    this.draw();
+  };
+
+  private startPaint(p: Pt) {
+    const { paint: t, groundMode: m, brush: w } = this.set;
+    if (m === "cells" || (m === "rect" && this.doc.grid.kind.startsWith("hex"))) { const c = this.cell(p); this.g = { k: "op", op: { k: "cells", t, cells: c ? [c] : [] }, start: p, seen: new Set(c ? [c.join()] : []) }; }
+    else if (m === "rect") this.g = { k: "op", op: { k: "poly", t, pts: this.rect(p, p, true) }, start: p, seen: new Set() };
+    else this.g = { k: "op", op: { k: "stroke", t, w, pts: [p] }, start: p, seen: new Set() };
+  }
+  private cell(p: Pt): Pt | null { const g = this.doc.grid, c = cellAt(g.kind, ...p); return c[0] >= 0 && c[1] >= 0 && c[0] < g.cols && c[1] < g.rows ? c : null; }
+  private rect(a: Pt, b: Pt, cells: boolean): Pt[] {
+    let x0 = Math.min(a[0], b[0]), y0 = Math.min(a[1], b[1]), x1 = Math.max(a[0], b[0]), y1 = Math.max(a[1], b[1]);
+    if (this.set.snap && this.doc.grid.kind === "square") {
+      // Böden füllen ganze Felder, Wände rasten auf den nächsten Linien ein
+      const lo = cells ? Math.floor : Math.round, hi = cells ? Math.ceil : Math.round;
+      [x0, y0, x1, y1] = [lo(x0), lo(y0), hi(x1), hi(y1)];
+    }
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  }
+  private startWall(p: Pt) {
+    const m = this.set.wallMode;
+    if (m === "room") this.g = { k: "wall", pts: this.rect(p, p, false), rect: true, free: false };
+    else if (m === "free") this.g = { k: "wall", pts: [p], rect: false, free: true };
+    else { const s = this.vertex(p); this.g = { k: "wall", pts: [s, s], rect: false, free: false }; }
+    this.wallStart = p;
+  }
+  private wallStart: Pt = [0, 0];
+  /** Enden vorhandener Wände ziehen stärker an als das Raster, damit Züge sich schließen lassen. */
+  private vertex(p: Pt): Pt {
+    const tol = Math.min(0.45, 16 / this.view.z);
+    for (const w of this.doc.walls) if (!w.closed) for (const q of [w.pts[0], w.pts[w.pts.length - 1]]) if (Math.hypot(q[0] - p[0], q[1] - p[1]) < tol) return q;
+    return snapVertex(this.doc.grid.kind, p, this.set.snap);
+  }
+  private startSelect(p: Pt, x: number, y: number) {
+    const h = this.handles(), reach = 22 / this.view.z, near = (q: Pt) => Math.hypot(q[0] - p[0], q[1] - p[1]) < reach;
+    const cur = this.selected();
+    if (h && cur) {
+      const i = cur as Item;
+      if (near(h.rot)) { this.g = { k: "rotate", orig: i }; return; }
+      if (near(h.scale)) { this.g = { k: "scale", orig: i, d0: Math.hypot(p[0] - i.x, p[1] - i.y) }; return; }
+    }
+    const stamping = (this.set.tool === "library" && this.set.stamp) || this.set.tool === "door";
+    const s = stamping ? null : this.pick(p);
+    if (!s) { this.g = { k: "pan", x, y, moved: false, tap: true }; return; }
+    this.sel = s; this.g = { k: "move", start: p, orig: this.selected()!, moved: false }; this.onUI();
+  }
+
+  private pinch() { const [a, b] = [...this.touches.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; }
+
+  private move = (e: PointerEvent) => {
+    const r = this.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (e.pointerType === "touch") {
+      const o = this.touches.get(e.pointerId); if (!o) return;
+      if (Math.hypot(o[0] - x, o[1] - y) > 6) this.tap.moved = true;
+      if (this.g.k !== "pinch" || this.tap.moved) this.touches.set(e.pointerId, [x, y]);
+    }
+    const g = this.g;
+    if (g.k === "pinch") {
+      if (this.touches.size < 2 || !this.tap.moved) return;
+      const n = this.pinch(); this.pan(n.x - g.x, n.y - g.y); this.zoomAt(n.x, n.y, n.d / g.d); this.g = { k: "pinch", ...n }; return;
+    }
+    const p = this.toWorld(e.clientX, e.clientY);
+    switch (g.k) {
+      case "none": return;
+      case "pan": {
+        if (!g.moved && Math.hypot(x - g.x, y - g.y) < 6) return;
+        this.pan(x - g.x, y - g.y); g.x = x; g.y = y; g.moved = true; return;
+      }
+      case "op": {
+        const op = g.op;
+        if (op.k === "stroke") for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) {
+          const q = this.toWorld(c.clientX, c.clientY), l = op.pts[op.pts.length - 1];
+          if (Math.hypot(q[0] - l[0], q[1] - l[1]) > Math.max(0.05, op.w * 0.06)) op.pts.push(q);
+        } else if (op.k === "poly") op.pts = this.rect(g.start, p, true);
+        else {
+          // Schnelle Bewegungen überspringen Felder, deshalb die Strecke abtasten
+          const n = Math.max(1, Math.ceil(Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) / 0.3));
+          for (let i = 1; i <= n; i++) { const c = this.cell([g.start[0] + ((p[0] - g.start[0]) * i) / n, g.start[1] + ((p[1] - g.start[1]) * i) / n]); if (c && !g.seen.has(c.join())) { g.seen.add(c.join()); op.cells.push(c); } }
+          g.start = p;
+        }
+        break;
+      }
+      case "wall":
+        if (g.rect) g.pts = this.rect(this.wallStart, p, false);
+        else if (g.free) { const l = g.pts[g.pts.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 0.12) g.pts.push(p); }
+        else g.pts = [g.pts[0], this.vertex(p)];
+        break;
+      case "move": {
+        if (!g.moved && Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) * this.view.z < 6) return;
+        g.moved = true; this.moveSel(g.orig, p, g.start); break;
+      }
+      case "rotate": {
+        let a = Math.atan2(p[1] - g.orig.y, p[0] - g.orig.x) + Math.PI / 2;
+        if (this.set.snap) { const st = Math.PI / 12; a = Math.round(a / st) * st; }
+        this.live = this.withItem({ ...g.orig, rot: a }); break;
+      }
+      case "scale": {
+        let s = (g.orig.s * Math.hypot(p[0] - g.orig.x, p[1] - g.orig.y)) / (g.d0 || 1);
+        if (this.set.snap) s = Math.round(s * 4) / 4;
+        this.live = this.withItem({ ...g.orig, s: Math.max(0.25, Math.min(6, s)) }); break;
+      }
+    }
+    this.draw();
+  };
+  private withItem(i: Item): MapDoc { return { ...this.doc, items: this.doc.items.map((x) => (x.id === i.id ? i : x)) }; }
+  private moveSel(o: Item | Wall | Door, p: Pt, start: Pt) {
+    const dx = p[0] - start[0], dy = p[1] - start[1], d = this.doc;
+    if ("def" in o) {
+      const q = prop(o.def)!, turned = Math.abs(Math.sin(o.rot)) > 0.7, w = q.w * o.s, h = q.h * o.s;
+      const [x, y] = snapItem(d.grid.kind, [o.x + dx, o.y + dy], turned ? h : w, turned ? w : h, this.set.snap);
+      this.live = this.withItem({ ...o, x, y });
+    } else if ("pts" in o) {
+      const f = snapVertex(d.grid.kind, [o.pts[0][0] + dx, o.pts[0][1] + dy], this.set.snap), mx = f[0] - o.pts[0][0], my = f[1] - o.pts[0][1];
+      this.live = { ...d, walls: d.walls.map((w) => (w.id === o.id ? { ...w, pts: w.pts.map(([a, b]): Pt => [a + mx, b + my]) } : w)) };
+    } else {
+      const n = nearestOnWalls(d.walls, p); if (!n || n.dist > 1.2) return;
+      this.live = { ...d, doors: d.doors.map((x) => (x.id === o.id ? { ...x, ...this.fitDoor(n, o.len) } : x)) };
+    }
+  }
+  private fitDoor(n: { wall: Wall; seg: number; pos: number; len: number }, len: number) {
+    const L = Math.min(len, n.len), a = segments(n.wall)[n.seg][0];
+    let pos = n.pos;
+    if (this.set.snap && this.doc.grid.kind === "square") {
+      // Die Türkanten sollen auf Rasterlinien liegen, auch wenn die Wand auf einem halben Feld beginnt
+      const b = segments(n.wall)[n.seg][1], ax = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) ? 0 : 1, straight = Math.abs(b[1 - ax] - a[1 - ax]) < 1e-6;
+      if (straight) { const dir = Math.sign(b[ax] - a[ax]), w = a[ax] + dir * pos, odd = Math.round(len) % 2; const q = odd ? Math.floor(w) + 0.5 : Math.round(w); pos = (q - a[ax]) * dir; }
+      else pos = Math.round(pos * 4) / 4;
+    }
+    return { wall: n.wall.id, seg: n.seg, len: L, pos: Math.max(L / 2, Math.min(n.len - L / 2, pos)) };
+  }
+
+  private up = (e: PointerEvent) => {
+    if (e.pointerType === "touch") {
+      this.touches.delete(e.pointerId);
+      if (this.blocked) {
+        if (this.touches.size) return;
+        this.blocked = false; this.g = { k: "none" };
+        if (!this.tap.moved && performance.now() - this.tap.t < 320) { if (this.tap.n === 2) this.undo(); else if (this.tap.n === 3) this.redo(); }
+        return;
+      }
+    }
+    const g = this.g, live = this.live; this.g = { k: "none" }; this.live = null;
+    const p = this.toWorld(e.clientX, e.clientY);
+    if (g.k === "pan" && g.tap && !g.moved) this.tapAt(p);
+    else if (g.k === "op") {
+      const op = g.op;
+      if (op.k === "stroke") op.pts = simplify(op.pts, 0.025);
+      const area = op.k === "poly" ? Math.abs((op.pts[2][0] - op.pts[0][0]) * (op.pts[2][1] - op.pts[0][1])) : 1;
+      if (area > 0.01 && !(op.k === "cells" && !op.cells.length)) this.commit({ ...this.doc, ground: [...this.doc.ground, op] });
+    } else if (g.k === "wall") this.endWall(g);
+    else if (live) this.commit(live);
+    this.draw();
+  };
+  private cancel = (e: PointerEvent) => {
+    this.touches.delete(e.pointerId); this.g = { k: "none" }; this.live = null; if (!this.touches.size) this.blocked = false; this.draw();
+  };
+
+  private tapAt(p: Pt) {
+    if (this.set.tool === "library" && this.set.stamp && this.inside(p)) this.place(this.makeItem(this.set.stamp, p));
+    else if (this.set.tool === "door") {
+      if (!this.usable("static")) return;
+      const n = nearestOnWalls(this.doc.walls, p);
+      if (!n || n.dist > Math.max(0.6, 24 / this.view.z)) { this.sel = null; this.onUI(); this.toast("Tippe direkt auf eine Wand, um die Tür einzusetzen."); return; }
+      const hit = this.doc.doors.find((d) => { const q = doorPose(d, this.doc.walls); return q && Math.hypot(q.x - p[0], q.y - p[1]) < q.half; });
+      if (hit) { this.select({ type: "door", id: hit.id }); return; }
+      const d: Door = { id: uid(), kind: this.set.door, open: false, ...this.fitDoor(n, this.set.door === "double" ? 2 : 1) };
+      this.sel = { type: "door", id: d.id }; this.commit({ ...this.doc, doors: [...this.doc.doors, d] });
+    } else this.select(null);
+  }
+
+  private endWall(g: { pts: Pt[]; rect: boolean; free: boolean }) {
+    const d = this.doc, style = this.set.wallStyle;
+    if (g.rect) {
+      const [a, , c] = g.pts; if (Math.abs(c[0] - a[0]) < 0.4 || Math.abs(c[1] - a[1]) < 0.4) return;
+      const fill = this.set.roomFloor && !d.layers.ground.locked;
+      this.commit({ ...d, walls: [...d.walls, { id: uid(), pts: g.pts, closed: true, style }], ground: fill ? [...d.ground, { k: "poly", t: this.set.roomFloor!, pts: g.pts }] : d.ground });
+      return;
+    }
+    let pts = g.free ? simplify(g.pts, 0.09) : g.pts, closed = false;
+    const len = pts.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0); if (len < 0.3) return;
+    const same = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3;
+    if (g.free) {
+      closed = pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.8; if (closed) pts = pts.slice(0, -1);
+      const fill = closed && this.set.roomFloor && !d.layers.ground.locked;
+      this.commit({ ...d, walls: [...d.walls, { id: uid(), pts, closed, style }], ground: fill ? [...d.ground, { k: "poly", t: this.set.roomFloor!, pts }] : d.ground }); return;
+    }
+    // Segment an einen offenen Zug anhängen. Nur am Ende: so bleiben die Segmentnummern der Türen gültig.
+    const w = d.walls.find((q) => !q.closed && q.style === style && (same(q.pts[q.pts.length - 1], pts[0]) || same(q.pts[q.pts.length - 1], pts[1])));
+    if (w) {
+      const next = same(w.pts[w.pts.length - 1], pts[0]) ? pts[1] : pts[0], shut = w.pts.length > 2 && same(w.pts[0], next);
+      this.commit({ ...d, walls: d.walls.map((q) => (q === w ? { ...w, closed: shut, pts: shut ? w.pts : [...w.pts, next] } : q)) });
+    } else this.commit({ ...d, walls: [...d.walls, { id: uid(), pts, closed: false, style }] });
+  }
+
+  private key = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement; if (t.matches("input, textarea, select") || document.querySelector("dialog[open]")) return;
+    const cmd = e.metaKey || e.ctrlKey;
+    if (cmd && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
+    else if (cmd && e.key.toLowerCase() === "y") { e.preventDefault(); this.redo(); }
+    else if (cmd && e.key.toLowerCase() === "d" && this.sel?.type === "item") { e.preventDefault(); this.duplicate(); }
+    else if ((e.key === "Backspace" || e.key === "Delete") && this.sel) { e.preventDefault(); this.remove(); }
+    else if (e.key === "Escape") { this.set.stamp = null; this.select(null); }
+    else if (e.code === "Space" && !t.matches("button")) { e.preventDefault(); this.space = true; }
+    else if (!cmd && e.key === "r" && this.sel?.type === "item") { const i = this.selected() as Item; this.updateItem(i.id, { rot: i.rot + Math.PI / 4 }); }
+  };
+
+  /* ---------- Zeichnen ---------- */
+
+  private invalidate(a: GroundOp[], b: GroundOp[]) {
+    if (a === b) return;
+    let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++;
+    const boxes: Box[] = [...a.slice(n), ...b.slice(n)].map((o) => cachedOp(o, this.doc.grid).box);
+    for (const [k, c] of this.chunks) {
+      const [lod, cx, cy] = k.split(",").map(Number), s = CHUNK / lod, v: Box = [cx * s - 0.5, cy * s - 0.5, (cx + 1) * s + 0.5, (cy + 1) * s + 0.5];
+      if (boxes.some((q) => hits(q, v))) c.dirty = true;
+    }
+  }
+  private drawGround(c: CanvasRenderingContext2D, view: Box) {
+    const { w, h } = worldSize(this.doc.grid), px = this.view.z * this.dpr, lod = px <= 40 ? LODS[0] : px <= 88 ? LODS[1] : LODS[2];
+    const t0 = performance.now(); let later = false;
+    const layer = (l: number, must: boolean) => {
+      const s = CHUNK / l; let whole = true;
+      for (let cy = Math.max(0, Math.floor(view[1] / s)); cy * s < Math.min(h, view[3]); cy++) for (let cx = Math.max(0, Math.floor(view[0] / s)); cx * s < Math.min(w, view[2]); cx++) {
+        const k = `${l},${cx},${cy}`; let q = this.chunks.get(k);
+        // Geänderte Kacheln sofort, neue Auflösungsstufen nach und nach: so ruckelt das Zoomen nicht.
+        if (!q && !must && performance.now() - t0 > 14) { whole = false; later = true; continue; }
+        if (!q) { q = { cv: document.createElement("canvas"), dirty: true, used: 0 }; this.chunks.set(k, q); }
+        if (q.dirty) { renderGround(this.doc, cx * s, cy * s, s, l, q.cv); q.dirty = false; }
+        q.used = this.tick; c.drawImage(q.cv, cx * s, cy * s, s, s);
+      }
+      return whole;
+    };
+    const ready = lod === LODS[0] || this.covered(lod, view, w, h);
+    if (!ready) layer(LODS[0], true);
+    layer(lod, lod === LODS[0]);
+    if (this.chunks.size > 90) for (const [k] of [...this.chunks].filter(([k, v]) => v.used !== this.tick && !k.startsWith("32,")).sort((a, b) => a[1].used - b[1].used).slice(0, this.chunks.size - 90)) this.chunks.delete(k);
+    if (later) this.draw();
+  }
+  private covered(l: number, view: Box, w: number, h: number) {
+    const s = CHUNK / l;
+    for (let cy = Math.max(0, Math.floor(view[1] / s)); cy * s < Math.min(h, view[3]); cy++) for (let cx = Math.max(0, Math.floor(view[0] / s)); cx * s < Math.min(w, view[2]); cx++) if (!this.chunks.has(`${l},${cx},${cy}`)) return false;
+    return true;
+  }
+
+  draw() { this.frame ||= requestAnimationFrame(() => { this.frame = 0; this.paint(); }); }
+
+  private desk(c: CanvasRenderingContext2D): CanvasPattern {
+    if (!this.table) {
+      const t = document.createElement("canvas"); t.width = t.height = 48; const q = t.getContext("2d")!;
+      q.fillStyle = "#24424a"; q.fillRect(0, 0, 48, 48); q.strokeStyle = "rgba(160,205,200,.07)"; q.lineWidth = 1;
+      q.beginPath(); for (let i = -48; i < 96; i += 12) { q.moveTo(i, 0); q.lineTo(i + 48, 48); q.moveTo(i + 48, 0); q.lineTo(i, 48); } q.stroke();
+      this.table = c.createPattern(t, "repeat")!;
+    }
+    return this.table;
+  }
+
+  private paint() {
+    this.tick++;
+    const c = this.ctx, d = this.live ?? this.doc, { w, h } = worldSize(d.grid), v = this.view, k = v.z * this.dpr;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.fillStyle = this.desk(c); c.fillRect(0, 0, this.size.w, this.size.h);
+    c.fillStyle = "rgba(6,18,22,.38)"; c.fillRect(v.x + 5, v.y + 7, w * v.z, h * v.z);
+    c.setTransform(k, 0, 0, k, v.x * this.dpr, v.y * this.dpr);
+    const view: Box = [-v.x / v.z, -v.y / v.z, (this.size.w - v.x) / v.z, (this.size.h - v.y) / v.z];
+    c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
+    if (d.layers.ground.visible) { this.drawGround(c, view); if (this.g.k === "op") previewOp(c, this.g.op, d, k); }
+    else { c.fillStyle = "#dcd8cc"; c.fillRect(0, 0, w, h); }
+    let shown = d;
+    if (this.g.k === "wall") {
+      const g = this.g;
+      if (g.rect && this.set.roomFloor) previewOp(c, { k: "poly", t: this.set.roomFloor, pts: g.pts }, d, k);
+      shown = { ...d, walls: [...d.walls, { id: "neu", pts: g.pts, closed: g.rect, style: this.set.wallStyle }] };
+    }
+    drawScene(c, shown, { grid: d.grid.show, secret: true, static: d.layers.static.visible, objects: d.layers.objects.visible, creatures: d.layers.creatures.visible }, view, k);
+    if (this.ghost) { c.globalAlpha = 0.8; drawItem(c, this.ghost, k); c.globalAlpha = 1; }
+    c.restore();
+    this.drawSelection(c, d); this.drawMeasure(c);
+  }
+
+  private drawSelection(c: CanvasRenderingContext2D, d: MapDoc) {
+    const s = this.sel; if (!s) return;
+    const px = 1 / this.view.z, frame = () => { c.strokeStyle = "rgba(12,30,36,.8)"; c.lineWidth = 4 * px; c.stroke(); c.strokeStyle = "#ffd15c"; c.lineWidth = 2 * px; c.stroke(); };
+    if (s.type === "item") {
+      const i = d.items.find((x) => x.id === s.id), q = i && prop(i.def); if (!i || !q) return;
+      const hw = (q.w / 2) * i.s, hh = (q.h / 2) * i.s;
+      c.save(); c.translate(i.x, i.y); c.rotate(i.rot);
+      c.beginPath(); c.rect(-hw, -hh, hw * 2, hh * 2); c.moveTo(0, -hh); c.lineTo(0, -hh - 30 * px); frame();
+      const knob = (x: number, y: number, round: boolean) => { c.beginPath(); round ? c.arc(x, y, 9 * px, 0, 7) : c.rect(x - 8 * px, y - 8 * px, 16 * px, 16 * px); c.fillStyle = "#ffd15c"; c.fill(); c.strokeStyle = "#12292f"; c.lineWidth = 2 * px; c.stroke(); };
+      knob(0, -hh - 30 * px, true); knob(hw + 8 * px, hh + 8 * px, false); c.restore();
+    } else if (s.type === "door") {
+      const o = d.doors.find((x) => x.id === s.id), p = o && doorPose(o, d.walls); if (!p) return;
+      c.save(); c.translate(p.x, p.y); c.rotate(p.ang); c.beginPath(); c.rect(-p.half - 0.12, -0.32, p.half * 2 + 0.24, 0.64); frame(); c.restore();
+    } else {
+      const o = d.walls.find((x) => x.id === s.id); if (!o) return;
+      c.beginPath(); o.pts.forEach((v, n) => (n ? c.lineTo(...v) : c.moveTo(...v))); if (o.closed) c.closePath(); c.lineJoin = "round"; frame();
+    }
+  }
+  /** Maße während des Aufziehens: Räume plant man in Feldern. */
+  private drawMeasure(c: CanvasRenderingContext2D) {
+    const g = this.g; let b: Box | null = null, line = false;
+    if (g.k === "wall" && !g.free) { b = wallBox({ id: "", pts: g.pts, closed: false, style: "stone" }); line = !g.rect; }
+    else if (g.k === "op" && g.op.k === "poly") b = wallBox({ id: "", pts: g.op.pts, closed: false, style: "stone" });
+    if (!b) return;
+    const f = (n: number) => String(Math.round(n * 10) / 10).replace(".", ","), w = b[2] - b[0], h = b[3] - b[1];
+    const t = line ? `${f(Math.hypot(w, h))} Felder` : `${f(w)} × ${f(h)} Felder`;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.font = "700 16px 'Alegreya Sans', sans-serif";
+    const x = this.view.x + ((b[0] + b[2]) / 2) * this.view.z, y = Math.max(24, this.view.y + b[1] * this.view.z - 24), m = c.measureText(t).width + 20;
+    c.fillStyle = "#12292f"; c.beginPath(); c.roundRect(x - m / 2, y - 14, m, 28, 6); c.fill(); c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(t, x, y + 1);
+  }
+}
