@@ -1,13 +1,14 @@
 import { cellPoly, gridPath, worldSize } from "./grid";
 import { noise } from "./noise";
 import { grab, release } from "./pool";
-import { prop, sprite } from "./props";
+import { paintSkin, prop, sprite } from "./props";
 import { drawWays } from "./ways";
 import { drawScaleBar, drawText, isText, itemSize, REACH, regionPath, renderRegion } from "./region";
 import { area } from "./rooms";
 import { blendInto, SOFT } from "./blend";
-import { allFloors, pattern, terrain, type Terrain } from "./textures";
+import { allFloors, edgeOf, pattern, terrain, type Terrain } from "./textures";
 import { layerState, softOf, type Door, type GroundOp, type Item, type MapDoc, type MapStyle, type Paint, type Pt, type TerrainId, type Wall, type WallStyle } from "./types";
+import { drawStrips, STRIP, wallSkin } from "./wallskin";
 import { doorPose, segments, wallRuns, type DoorPose } from "./walls";
 
 type C = CanvasRenderingContext2D;
@@ -110,8 +111,8 @@ export function renderGround(doc: MapDoc, x0: number, y0: number, n: number, ppc
     if (!mask || melts(T)) continue;
     // Kontur: die eingefärbte Maske ringsum versetzt
     const tmp = grab(size), tc = tmp.getContext("2d")!;
-    tc.setTransform(1, 0, 0, 1, 0, 0); tc.drawImage(mask, 0, 0); tc.globalCompositeOperation = "source-in"; tc.fillStyle = T.edge; tc.fillRect(0, 0, size, size);
-    const e = T.edgeW * ppc;
+    tc.setTransform(1, 0, 0, 1, 0, 0); tc.drawImage(mask, 0, 0); tc.globalCompositeOperation = "source-in"; const line = edgeOf(T); tc.fillStyle = line.color; tc.fillRect(0, 0, size, size);
+    const e = line.w * ppc;
     for (let i = 0; i < 12; i++) o.drawImage(tmp, Math.cos(i * 0.5236) * e - m, Math.sin(i * 0.5236) * e - m);
     const mc = mask.getContext("2d")!;
     if (T.sunk) {
@@ -184,7 +185,8 @@ function runPath(runs: ReturnType<typeof wallRuns>, style: WallStyle, ext: numbe
 }
 
 /** leaf: Türblätter mitzeichnen. Ohne sie bleibt der offene Rahmen, wenn Foundry das Blatt selbst bewegt. */
-export interface WallView { secret: boolean; leaf?: boolean }
+/** raw: ohne Stil und Schatten, als Vorlage für einen Bogen. */
+export interface WallView { secret: boolean; leaf?: boolean; raw?: boolean }
 type Runs = ReturnType<typeof wallRuns>;
 const hash = (x: number, y: number) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
 
@@ -229,6 +231,10 @@ function pieces(runs: Runs, s: WallDef): { body: Path2D; alt: Path2D; rail: Path
   else { along(runs, 1, true, (x, y, a) => block(body, x, y, s.id === "iron" ? 0.17 : 0.18, s.id === "iron" ? 0.17 : 0.18, a, 0.04)); if (s.id === "iron") along(runs, 0.2, false, (x, y) => disc(alt, x, y, 0.042)); }
   return { body, alt, rail, moss };
 }
+/** Muster von Fels und Hecke in Weltkoordinaten. */
+function fillPattern(c: C, levels: { img: HTMLCanvasElement }[]): CanvasPattern {
+  const t = c.getTransform(), need = Math.hypot(t.a, t.b) * STRIP * 0.9, img = levels.reduce((a, l) => (l.img.width >= need ? l : a), levels[0]).img, p = c.createPattern(img, "repeat")!; p.setTransform(new DOMMatrix().scale(STRIP / img.width)); return p;
+}
 const STAMPED: WallStyle[] = ["ruin", "drystone", "palisade", "fence", "iron"];
 
 export function drawWalls(c: C, walls: Wall[], doors: Door[], opt: WallView) {
@@ -241,19 +247,23 @@ export function drawWalls(c: C, walls: Wall[], doors: Door[], opt: WallView) {
     for (const w of walls) {
       if (!!w.low !== low) continue;
       const g = groups.find((q) => q.s.id === w.style)!, r = wallRuns(w, cuts); g.any = true;
-      if (STAMPED.includes(w.style)) g.runs.push(...r); else g.path.addPath(runPath(r, w.style, g.s.w / 2));
+      g.runs.push(...r); if (!STAMPED.includes(w.style)) g.path.addPath(runPath(r, w.style, g.s.w / 2));
     }
     const organic = (s: WallStyle) => s === "cave" || s === "hedge", k = low ? 0.8 : 1;
     const pen = (s: WallStyle) => { c.lineCap = organic(s) ? "round" : "butt"; c.lineJoin = organic(s) ? "round" : "miter"; c.miterLimit = 4; };
-    const lines = groups.filter((g) => g.any && !STAMPED.includes(g.s.id)), stamped = groups.filter((g) => g.any && STAMPED.includes(g.s.id)).map((g) => ({ s: g.s, p: pieces(g.runs, g.s) }));
+    const skinOf = (s: WallStyle) => (opt.raw ? undefined : wallSkin(s)), all = groups.flatMap((g) => g.runs), strips = groups.flatMap((g) => { const skin = g.any && !organic(g.s.id) ? skinOf(g.s.id) : undefined; return skin ? [{ s: g.s, runs: g.runs, skin }] : []; }), bare = (g: { s: WallDef; any: boolean }) => g.any && !strips.some((x) => x.s === g.s);
+    const lines = groups.filter((g) => bare(g) && !STAMPED.includes(g.s.id)), stamped = groups.filter((g) => bare(g) && STAMPED.includes(g.s.id)).map((g) => ({ s: g.s, p: pieces(g.runs, g.s) }));
     // Die Höhe zeigt sich am Schatten
-    c.save(); c.translate(low ? 0.045 : 0.1, low ? 0.055 : 0.12); c.strokeStyle = c.fillStyle = "rgba(14,10,16,.32)";
+    if (!opt.raw) { c.save(); c.translate(low ? 0.045 : 0.1, low ? 0.055 : 0.12); c.strokeStyle = c.fillStyle = "rgba(14,10,16,.32)";
     for (const g of lines) { pen(g.s.id); c.lineWidth = g.s.w * k + 0.08; c.stroke(g.path); }
     for (const { p } of stamped) { c.fill(p.body); c.fill(p.alt); if (p.rail) { c.lineWidth = 0.08; c.stroke(p.rail); } }
-    c.restore();
-    for (const g of lines) { pen(g.s.id); c.strokeStyle = g.s.line; c.lineWidth = g.s.w * k + 0.08; c.stroke(g.path); }
+    for (const x of strips) drawStrips(c, x.runs, x.s.id, x.skin, x.s.w, k, "shadow", all);
+    c.restore(); }
+    for (const g of lines) { pen(g.s.id); c.strokeStyle = skinOf(g.s.id)?.edge ?? g.s.line; c.lineWidth = g.s.w * k + 0.08; c.stroke(g.path); }
     for (const g of lines) {
-      pen(g.s.id); c.strokeStyle = g.s.fill; c.lineWidth = g.s.w * k; c.stroke(g.path);
+      pen(g.s.id); c.lineWidth = g.s.w * k;
+      const skin = skinOf(g.s.id); if (skin) { c.strokeStyle = fillPattern(c, skin.levels); c.stroke(g.path); continue; }
+      c.strokeStyle = g.s.fill; c.stroke(g.path);
       if (low) { c.strokeStyle = "rgba(255,250,235,.2)"; c.stroke(g.path); }
       if (g.s.joint) {
         c.strokeStyle = g.s.joint; c.lineCap = "butt"; c.setLineDash([0.03, g.s.id === "wood" ? 0.72 : 0.42]); c.stroke(g.path); c.setLineDash([]);
@@ -261,6 +271,7 @@ export function drawWalls(c: C, walls: Wall[], doors: Door[], opt: WallView) {
         c.strokeStyle = g.s.id === "hedge" ? "rgba(150,176,88,.75)" : "rgba(120,113,120,.55)"; c.lineWidth = g.s.w * k * 0.36; c.setLineDash([0.12, 0.17]); c.stroke(g.path); c.setLineDash([]);
       }
     }
+    for (const mode of ["full", "core"] as const) for (const x of strips) if (mode === "full" || !STAMPED.includes(x.s.id)) drawStrips(c, x.runs, x.s.id, x.skin, x.s.w, k, mode, all);
     for (const { s, p } of stamped) {
       c.lineJoin = "round"; c.lineCap = "butt"; c.strokeStyle = s.line;
       if (p.rail) { const w = s.id === "iron" ? 0.035 : 0.085; c.lineWidth = w + 0.05; c.stroke(p.rail); c.strokeStyle = s.fill; c.lineWidth = w; c.stroke(p.rail); if (s.id === "fence") { c.strokeStyle = s.line; c.lineWidth = 0.014; c.stroke(p.rail); } c.strokeStyle = s.line; }
@@ -277,13 +288,12 @@ export function drawWalls(c: C, walls: Wall[], doors: Door[], opt: WallView) {
 function drawDoor(c: C, d: Door, p: DoorPose, ww: number, opt: WallView) {
   if (d.kind === "secret" && !opt.secret) return;
   c.save(); c.translate(p.x, p.y); c.rotate(p.ang);
-  const h = p.half, INK = "#231811";
-  const rect = (x: number, y: number, w: number, hh: number, f: string, lw = 0.035) => { c.beginPath(); c.roundRect(x, y, w, hh, 0.02); c.fillStyle = f; c.fill(); c.strokeStyle = INK; c.lineWidth = lw; c.stroke(); };
+  const h = p.half;
   if (d.kind === "secret") {
     c.setLineDash([0.1, 0.07]); c.strokeStyle = "#e0b040"; c.lineWidth = 0.055; c.strokeRect(-h, -ww / 2 - 0.03, h * 2, ww + 0.06); c.setLineDash([]);
     c.restore(); return;
   }
-  for (const s of [-1, 1]) rect(s * h - 0.06, -ww / 2 - 0.05, 0.12, ww + 0.1, "#77716a");
+  for (const s of [-1, 1]) { c.save(); c.translate(s * h, 0); post(c, ww + 0.1); c.restore(); }
   if (opt.leaf === false && moves(d)) { c.restore(); return; }
   if (d.kind === "door" || d.kind === "double") {
     const leaves = d.kind === "double" ? [[-h, 1], [h, -1]] : [[-h, 1]], len = d.kind === "double" ? h : h * 2;
@@ -293,7 +303,7 @@ function drawDoor(c: C, d: Door, p: DoorPose, ww: number, opt: WallView) {
       c.restore();
     }
   } else if (d.kind === "window") {
-    rect(-h + 0.06, -0.06, h * 2 - 0.12, 0.12, "#a9cdd4", 0.03); c.beginPath(); c.moveTo(0, -0.06); c.lineTo(0, 0.06); c.stroke();
+    c.translate(-h, 0); glass(c, h * 2);
   } else if (d.kind === "grate") {
     // Ein offenes Gitter steckt seitlich in der Wand, nur der Anfang schaut heraus
     c.translate(-h, 0); if (d.open) c.scale(0.16, 1); leaf(c, d.kind, h * 2);
@@ -303,8 +313,21 @@ function drawDoor(c: C, d: Door, p: DoorPose, ww: number, opt: WallView) {
 
 /** Türen, deren Blatt Foundry selbst bewegt. Geheimtüren bleiben unsichtbar. */
 export const moves = (d: Door) => d.kind === "door" || d.kind === "double" || d.kind === "grate";
+/** Zeichnet das Stilbild eines ein Feld langen Teils auf die Länge len, Anfang im Ursprung. */
+function stretched(c: C, id: string, len: number): boolean { c.save(); c.translate(len / 2, 0); c.scale(len, 1); const done = paintSkin(id, c); c.restore(); return done; }
+const slab = (c: C, x: number, y: number, w: number, h: number, f: string, lw: number) => { c.beginPath(); c.roundRect(x, y, w, h, 0.02); c.fillStyle = f; c.fill(); c.strokeStyle = "#231811"; c.lineWidth = lw; c.stroke(); };
+/** Türpfosten, quer zur Wand h Felder tief. */
+export function post(c: C, h: number, raw = false) {
+  if (!raw) { c.save(); c.scale(1, h / 0.36); const done = paintSkin("d-frame", c); c.restore(); if (done) return; }
+  slab(c, -0.06, -h / 2, 0.12, h, "#77716a", 0.035);
+}
+export function glass(c: C, len: number, raw = false) {
+  if (!raw && stretched(c, "d-window", len)) return;
+  slab(c, 0.06, -0.06, len - 0.12, 0.12, "#a9cdd4", 0.03); c.beginPath(); c.moveTo(len / 2, -0.06); c.lineTo(len / 2, 0.06); c.stroke();
+}
 /** Ein Türblatt der Länge len, Angel im Ursprung. */
-function leaf(c: C, kind: Door["kind"], len: number) {
+export function leaf(c: C, kind: Door["kind"], len: number, raw = false) {
+  if (!raw && stretched(c, `d-${kind}`, len)) return;
   c.strokeStyle = "#231811";
   if (kind === "grate") {
     c.lineWidth = 0.05; c.beginPath(); c.moveTo(0, 0); c.lineTo(len, 0); c.stroke();

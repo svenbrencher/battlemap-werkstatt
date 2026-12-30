@@ -1,10 +1,11 @@
 import { describe as suite, expect, it } from "vitest";
-import { describe } from "../src/descriptions";
+import { allParts, EDGE, kindOf, LAP, SPAN, usedParts } from "../src/parts";
+import { createMap, PRESETS } from "../src/presets";
 import { plan } from "../src/github";
-import { gridFor, harden, likeness, makeSheets, parseLook, styleable, TEST_SHEET } from "../src/looks";
-import { stylePrompt } from "../src/prompts";
+import { everything, gridFor, harden, likeness, makeSheets, parseLook, styleable, TEST_SHEET } from "../src/looks";
+import { commonPrompt } from "../src/prompts";
 import { PROPS } from "../src/props";
-import { cells, cleanRim, clip, cutout, findBackdrop, segment, type Pixels } from "../src/slice";
+import { cells, cleanRim, clip, cutout, findBackdrop, seamless, segment, tileRect, type Pixels } from "../src/slice";
 
 const canvas = (w: number, h: number, c: number[]): Pixels => { const data = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < data.length; i += 4) data.set([...c, 255], i); return { w, h, data }; };
 const rect = (p: Pixels, x0: number, y0: number, w: number, h: number, c: number[]) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) p.data.set([...c, 255], (y * p.w + x) * 4); };
@@ -18,12 +19,29 @@ suite("Bögen", () => {
   });
   it("lassen Schrift aus und überspringen Unbekanntes", () => { expect(makeSheets(["t-title", "gibtsnicht", "chest", "chest"])).toEqual([{ ids: ["chest"], cols: 1, rows: 1 }]); expect(makeSheets([])).toEqual([]); });
   it("wählen das kleinste passende Raster", () => { expect(gridFor(3)).toEqual([2, 2]); expect(gridFor(7)).toEqual([4, 2]); expect(gridFor(12)).toEqual([4, 3]); });
-  it("jedes Element hat eine eigene Beschreibung", () => { for (const p of PROPS) if (styleable(p.id)) expect(describe(p.id, "?"), p.id).not.toBe("?"); });
-  it("der Prompt nennt Objekte, leere Felder und Referenz", () => {
-    const t = stylePrompt("Aquarell", { texts: ["Fass", "Truhe", "Stuhl"], cols: 2, rows: 2, regional: false, ref: true });
-    expect(t).toContain("2 Reihen zu 2 Feldern. Das letzte Feld unten rechts bleibt leer."); expect(t).toContain("2. Truhe"); expect(t).toContain("zweite angehängte Bild"); expect(t).toContain("Stil: Aquarell");
-    expect(stylePrompt("x", { texts: ["Fass"], cols: 1, rows: 1, regional: true, ref: false })).toContain("Vorderansicht");
+  it("führen auch Böden, Wände und Türen, getrennt nach Art", () => {
+    const l = makeSheets(everything().map((d) => d.id)); expect(new Set(l.flatMap((s) => s.ids)).size).toBe(everything().length);
+    for (const s of l) expect(new Set(s.ids.map(kindOf)).size).toBe(1);
+    expect(allParts().map((p) => p.id)).toEqual(expect.arrayContaining(["b-planks", "b-sea", "m-stone", "m-cave", "d-door", "d-frame"]));
+    for (const p of allParts()) expect(parseLook({ id: `s-3d_${p.id}`, x: 0, y: 0, w: 1, h: 1, src: "data:image/jpeg;base64,AAAA", mask: "data:image/png;base64,AAAA", at: 1 }), p.id).not.toBeNull();
   });
+  it("kennen alles, was auf einer Karte liegt", () => {
+    const m = createMap(PRESETS[0], "square", 20, 20, true); m.walls = [{ id: "w", closed: false, style: "wood", pts: [[1, 1], [5, 1]] }]; m.doors = [{ id: "d", wall: "w", seg: 0, pos: 2, len: 1, kind: "door", open: false }, { id: "e", wall: "w", seg: 0, pos: 3, len: 1, kind: "secret", open: false }];
+    const u = usedParts(m); expect(u).toEqual(expect.arrayContaining([`b-${m.base}`, "m-wood", "d-door", "d-frame"])); expect(u).not.toContain("d-secret");
+  });
+  it("ein Prompt gilt für alle Bögen", () => {
+    const t = commonPrompt("Aquarell", { regional: false, ref: true, surfaces: true }); expect(t).toContain("Stil: Aquarell"); expect(t).toContain("letzte angehängte Bild"); expect(t).toContain("Bodenmuster"); expect(t).toContain("senkrecht von oben");
+    const r = commonPrompt("x", { regional: true, ref: false, surfaces: false }); expect(r).toContain("Vorderansicht"); expect(r).not.toContain("Bodenmuster");
+  });
+});
+
+suite("Nahtlos", () => {
+  it("Anfang und Ende gehen ineinander über", () => {
+    const n = 300, p = canvas(n, 4, [0, 0, 0]); for (let y = 0; y < 4; y++) for (let x = 0; x < n; x++) p.data[(y * n + x) * 4] = 40 + x * 0.6; // Helligkeitsverlauf, wie ihn Bildmodelle gern einbauen
+    const u = n / SPAN, q = seamless(p, EDGE * u, u, LAP * u); expect(q.w).toBe(250);
+    expect(Math.abs(at(q, 0, 1)[0] - at(q, 249, 1)[0])).toBeLessThan(4);
+  });
+  it("findet die Kachel trotz Ausreißern am Rand", () => { const p = canvas(200, 150, [255, 0, 255]); rect(p, 60, 30, 90, 90, [80, 70, 60]); rect(p, 40, 50, 20, 4, [80, 70, 60]); expect(tileRect(p, { mode: "chroma", color: [255, 0, 255] }, { x0: 0, y0: 0, x1: 200, y1: 150 })).toEqual({ x: 60, y: 30, w: 90, h: 90 }); });
 });
 
 suite("Einlesen", () => {

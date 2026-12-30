@@ -1,3 +1,4 @@
+import { floorPart } from "./parts";
 import { assets, cleanTag, floorAssets, isFav, layerFor, ownCats, propAssets, recent, removeAsset, saveAssets, sets, type Asset } from "./assets";
 import { active, lacking } from "./looks";
 import { allProps, CATEGORIES, REGION_CATEGORIES } from "./props";
@@ -31,18 +32,20 @@ export function views(f: Filter): { group: string; list: [string, string, number
   const all = entries(f), n = (k: string) => all.filter((e) => e.cat === k).length, rec = recent();
   const std = [...stdCats(f), ...(f.floors ? [] : [...CATEGORIES, ...REGION_CATEGORIES].filter((c) => !stdCats(f).includes(c) && n(c)))];
   return [
-    { group: "Überblick", list: [["alle", f.floors ? "Alle Böden" : "Alle Elemente", all.length], ...(f.floors ? [] : [["fav", "Favoriten", all.filter((e) => isFav(e.id)).length], ["neu", "Zuletzt benutzt", all.filter((e) => rec.includes(e.id)).length]] as [string, string, number][]), ["eigene", "Alle eigenen", all.filter((e) => e.own).length], ...(active() && !f.floors ? [["fehlt", `Ohne Bild in „${active()!.name}“`, all.filter((e) => lacking(e.id)).length]] as [string, string, number][] : [])] },
+    { group: "Überblick", list: [["alle", f.floors ? "Alle Böden" : "Alle Elemente", all.length], ...(f.floors ? [] : [["fav", "Favoriten", all.filter((e) => isFav(e.id)).length], ["neu", "Zuletzt benutzt", all.filter((e) => rec.includes(e.id)).length]] as [string, string, number][]), ["eigene", "Alle eigenen", all.filter((e) => e.own).length], ...(active() ? [["fehlt", `Ohne Bild in „${active()!.name}“`, all.filter((e) => lacking(partOf(f, e.id))).length]] as [string, string, number][] : [])] },
     { group: "Vorgegebene Ablagen", list: std.map((c) => [`cat:${c}`, c, n(c)]) },
     { group: "Eigene Ablagen", list: ownCats(f.floors).map((c) => [`cat:${c}`, c, n(c)]) },
     { group: "Importierte Sets", list: sets(f.floors).map((s) => [`set:${s.id}`, s.name, s.list.length]) },
   ];
 }
 
+/** Kennung im Stil. Böden tragen dort einen Vorsatz. */
+const partOf = (f: Filter, id: string) => (f.floors ? floorPart(id) : id);
 /** Treffer für Ablage, Tag und Suche. Eine Suche geht immer durch die ganze Bibliothek. */
 export function find(f: Filter): Entry[] {
   const q = f.query.trim().toLowerCase().replace(/^#/, ""), all = entries(f), rec = recent(), order = [...stdCats(f), ...ownCats(f.floors)];
   let l = q ? all.filter((e) => [e.name, e.cat, e.own?.setName ?? "", ...(e.own?.tags ?? [])].some((t) => t.toLowerCase().includes(q)))
-    : f.view === "alle" ? all : f.view === "eigene" ? all.filter((e) => e.own) : f.view === "fehlt" ? all.filter((e) => lacking(e.id)) : f.view === "fav" ? all.filter((e) => isFav(e.id)) : f.view === "neu" ? rec.flatMap((id) => all.find((e) => e.id === id) ?? [])
+    : f.view === "alle" ? all : f.view === "eigene" ? all.filter((e) => e.own) : f.view === "fehlt" ? all.filter((e) => lacking(partOf(f, e.id))) : f.view === "fav" ? all.filter((e) => isFav(e.id)) : f.view === "neu" ? rec.flatMap((id) => all.find((e) => e.id === id) ?? [])
     : f.view.startsWith("set:") ? all.filter((e) => e.own?.set === f.view.slice(4)) : all.filter((e) => e.cat === f.view.slice(4));
   if (f.tag) l = l.filter((e) => e.own?.tags?.includes(f.tag));
   const area = (e: Entry) => (e.own ? e.own.w * e.own.h : sizes.get(e.id) ?? 0);
@@ -98,15 +101,15 @@ export function openLibrary(o: Browse) {
       const b = h("button", { type: "button", class: "tile", "aria-pressed": String(tidy ? picked.has(e.id) : e.id === o.current), onclick: () => {
         if (!tidy) { d.close(); o.pick(e); return; }
         picked.has(e.id) ? picked.delete(e.id) : picked.add(e.id); b.setAttribute("aria-pressed", String(picked.has(e.id))); bar();
-      } }, o.pic(e), e.name, !f.floors && lacking(e.id) && lackMark()); return b;
+      } }, o.pic(e), e.name, lacking(partOf(f, e.id)) && lackMark()); return b;
     }), ...(l.length ? [] : [tidy ? h("p", { class: "hint" }, "Aufräumen lassen sich nur eigene Elemente. In dieser Ablage liegen keine.") : nothing(f)]));
     bar();
   }
   function bar() {
-    foot.hidden = !tidy && f.floors; foot.classList.toggle("plain", !tidy); if (foot.hidden) return;
+    foot.classList.toggle("plain", !tidy);
     if (!tidy) {
       const l = shown(), sel = head.querySelector("select")!, label = f.query ? `Suche „${f.query}“` : sel.selectedOptions[0]?.text.replace(/ \(\d+\)$/, "") ?? "Auswahl";
-      foot.replaceChildren(h("button", { type: "button", onclick: o.looks }, `Stil: ${active()?.name ?? "Standard"}`), h("button", { type: "button", disabled: !l.length, onclick: () => o.sheets(l.map((e) => e.id), label) }, "Spritesheets ausgeben")); return;
+      foot.replaceChildren(h("button", { type: "button", onclick: o.looks }, `Stil: ${active()?.name ?? "Standard"}`), h("button", { type: "button", disabled: !l.length, onclick: () => o.sheets(l.map((e) => partOf(f, e.id)), label) }, "Spritesheets ausgeben")); return;
     }
     const n = picked.size, act = (t: string, on: () => void, cls = "") => h("button", { type: "button", disabled: !n, class: cls, onclick: on }, t), l = shown(), every = l.length > 0 && l.every((e) => picked.has(e.id));
     const isOwnCat = f.view.startsWith("cat:") && !stdCats(f).includes(f.view.slice(4));

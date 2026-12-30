@@ -237,7 +237,8 @@ function forget(id: string) { for (const k of cache.keys()) if (k.startsWith(id 
 /** Bilder des gewählten Stils. Größe, Ebene und Schatten bleiben die des Elements, nur gezeichnet wird anders. */
 let skins = new Map<string, (c: C) => void>();
 export function setSkins(m: Map<string, (c: C) => void>) { skins = m; cache.clear(); }
-export const skinned = (id: string) => skins.has(id);
+/** Zeichnet das Stilbild eines Teils, etwa eines Türblatts. false: Es gibt keines. */
+export function paintSkin(id: string, c: C): boolean { const f = skins.get(id); if (f) f(c); return !!f; }
 
 export interface Sprite { img: HTMLCanvasElement; shadow: HTMLCanvasElement | null; w: number; h: number }
 const PAD = 0.12;

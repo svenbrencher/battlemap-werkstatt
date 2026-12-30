@@ -1,5 +1,5 @@
 import { noise, rng } from "./noise";
-import type { TerrainId } from "./types";
+import type { TerrainId, WallStyle } from "./types";
 
 /** Eine Textur deckt 4 × 4 Felder ab und kachelt nahtlos. */
 export const TEX_CELLS = 4;
@@ -210,6 +210,31 @@ function lost(id: TerrainId): Terrain {
 export const isTerrain = (id: unknown): id is TerrainId => ALL.some((t) => t.id === id) || (typeof id === "string" && /^f-[A-Za-z0-9]{16}$/.test(id));
 export const terrain = (id: TerrainId): Terrain => ALL.find((t) => t.id === id) ?? own.get(id) ?? lost(id);
 
+/** Bilder des gewählten Stils. Sie decken dieselbe Fläche ab wie das gezeichnete Muster. */
+let skins = new Map<string, HTMLImageElement>(), tones = new Map<string, string>();
+export function setFloorSkins(m: Map<string, HTMLImageElement>) { skins = m; tones = new Map(); cache.clear(); }
+/** Kontur einer Fläche. Im Stil kommt sie aus dem Bild selbst; helle Ufer bleiben, wie sie sind. */
+export function edgeOf(t: Terrain): { color: string; w: number } {
+  if (!skins.has(t.id) || t.sunk) return { color: t.edge, w: t.edgeW };
+  let c = tones.get(t.id); if (!c) { const s = document.createElement("canvas"); s.width = s.height = 1; const x = s.getContext("2d")!; x.imageSmoothingQuality = "high"; x.drawImage(texture(t.id, 128), 0, 0, 1, 1); c = `rgb(${[...x.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => Math.round(v * 0.42)).join(" ")})`; tones.set(t.id, c); }
+  return { color: c, w: t.edgeW * 0.6 };
+}
+export const isRegionTerrain = (id: string) => REGION_TERRAINS.some((t) => t.id === id);
+/** Fläche in Feldern, nach der sich ein Boden wiederholt. */
+export function floorPeriod(id: TerrainId): [number, number] { const f = own.get(id); return f ? [f.cells, (f.cells * f.img.height) / f.img.width] : [TEX_CELLS, TEX_CELLS]; }
+/** Das gezeichnete Muster ohne Stil. */
+export function rawTile(id: TerrainId): CanvasImageSource & { width: number; height: number } {
+  const f = own.get(id); if (f) return f.img;
+  const key = `raw:${id}|`; let t = cache.get(key); if (!t) { t = canvasOf(terrain(id).paint); cache.set(key, t); } return t;
+}
+function canvasOf(paint: (c: C) => void) { const t = document.createElement("canvas"); t.width = t.height = S; paint(t.getContext("2d")!); return t; }
+/** Flächenmuster für Wände ohne Richtung, als Vorlage für den Stil. */
+const fillOf = (key: string, paint: (c: C) => void) => () => { let t = cache.get(key); if (!t) { t = canvasOf(paint); cache.set(key, t); } return t; };
+export const WALL_FILLS: Partial<Record<WallStyle, () => HTMLCanvasElement>> = {
+  cave: fillOf("raw:cavewall|", (c) => { wash(c, "#403c42", "#5a555b", 4, 8); cracks(c, 34, 4, "rgba(18,16,20,.6)", 52); pebbles(c, 46, 6, "#6b656b", "rgba(20,18,22,.7)", 9); }),
+  hedge: fillOf("raw:hedge|", (c) => { wash(c, "#4a6529", "#5f7d3a", 4, 9); for (const [n, col] of [[260, "#557433"], [240, "#6b8c40"], [150, "#86a552"]] as const) scatter(c, n, n, 16, (r) => { c.rotate(r() * 6.3); c.beginPath(); c.ellipse(0, 0, 9 + r() * 4, 5 + r() * 2, 0, 0, 7); c.fillStyle = col; c.fill(); c.strokeStyle = "rgba(37,52,26,.7)"; c.lineWidth = 1.4; c.stroke(); }); }),
+};
+
 const cache = new Map<string, HTMLCanvasElement>();
 export function texture(id: TerrainId, size: 512 | 256 | 128 = 512): HTMLCanvasElement {
   const key = `${id}|${size}`;
@@ -217,7 +242,8 @@ export function texture(id: TerrainId, size: 512 | 256 | 128 = 512): HTMLCanvasE
   if (!t) {
     t = document.createElement("canvas"); t.width = t.height = size;
     const c = t.getContext("2d")!;
-    if (size === 512) terrain(id).paint(c);
+    const skin = skins.get(id);
+    if (size === 512) { if (skin) { c.imageSmoothingQuality = "high"; c.drawImage(skin, 0, 0, 512, 512); } else terrain(id).paint(c); }
     else { c.imageSmoothingQuality = "high"; c.drawImage(texture(id, (size * 2) as 512 | 256), 0, 0, size, size); }
     cache.set(key, t);
   }
@@ -229,7 +255,7 @@ function ownTexture(f: OwnFloor, ppc: number): HTMLCanvasElement {
   if (!t) {
     t = document.createElement("canvas"); t.width = w; t.height = h; const c = t.getContext("2d")!; c.imageSmoothingQuality = "high";
     // Mit den Nachbarkacheln zeichnen, sonst hinterlässt das Verkleinern feine Nähte
-    for (const x of [-w, w, 0]) for (const y of [-h, h, 0]) c.drawImage(f.img, x, y, w, h);
+    for (const x of [-w, w, 0]) for (const y of [-h, h, 0]) c.drawImage(skins.get(f.id) ?? f.img, x, y, w, h);
     cache.set(key, t);
   }
   return t;

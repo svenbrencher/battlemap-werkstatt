@@ -1,3 +1,4 @@
+import { floorPart } from "./parts";
 import { isFav, toggleFav, used } from "./assets";
 import { Editor, type Settings, type Tool } from "./editor";
 import { openExport } from "./exporting";
@@ -32,7 +33,12 @@ function wallSample(id: WallStyle, low: boolean) {
   drawWalls(x, [{ id: "m", closed: false, style: id, low, pts: [[0.42, 1.8], [0.42, 0.5], [1.8, 0.5]] }], [], { secret: false }); return c;
 }
 
-const samples = new Map<string, HTMLCanvasElement>();
+function doorSample(kind: DoorKind) {
+  const c = h("canvas", { width: 174, height: 174 }), x = c.getContext("2d")!; x.fillStyle = "#8f9a8f"; x.fillRect(0, 0, 174, 174); x.scale(116, 116);
+  drawWalls(x, [{ id: "m", closed: false, style: "stone", pts: [[-1, 0.75], [2.5, 0.75]] }], [{ id: "d", wall: "m", seg: 0, pos: 1.75, len: 1, kind, open: false }], { secret: true }); return c;
+}
+
+const samples = new Map<string, HTMLCanvasElement>(); addEventListener("look", () => samples.clear());
 /** Geländeprobe mit den Symbolen, die darin wachsen. */
 function landSample(id: TerrainId) {
   let c = samples.get(id); if (!c) { c = renderMap({ version: 1, id: "", name: "", preset: "", created: 0, updated: 0, grid: { kind: "none", cols: 3, rows: 3, show: false }, base: id, ground: [], walls: [], doors: [], items: [], region: { per: 1, unit: "km", bar: false }, layers: { ground: { visible: true, locked: false }, static: { visible: true, locked: false }, objects: { visible: true, locked: false }, creatures: { visible: true, locked: false } } }, 58, { grid: false, secret: false, static: false, objects: false, creatures: false }); samples.set(id, c); }
@@ -168,7 +174,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         set.groundMode === "brush" && h("label", { class: "range" }, h("span", null, "Breite"), h("input", { type: "range", min: "0.5", max: "8", step: "0.5", value: String(set.brush), oninput: (e: Event) => { set.brush = Number((e.target as HTMLInputElement).value); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = String(set.brush).replace(".", ","); } }), h("output", null, String(set.brush).replace(".", ","))),
         set.groundMode === "rect" && snapBox()));
       if (!region) kids.push(bar(floor, "Böden suchen"));
-      const pick = (id: Paint, label: string, pic: Node) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.paint === id), onclick: () => { set.paint = id; repaint(); } }, pic, label);
+      const pick = (id: Paint, label: string, pic: Node) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.paint === id), onclick: () => { set.paint = id; repaint(); } }, pic, label, id !== "erase" && lacking(floorPart(id)) && lackMark());
       kids.push(h("p", { class: "hint" }, region ? "Küsten, Bäume und Berge entstehen beim Malen von selbst." : "Doppeltipp in einen Raum füllt ihn ganz mit dem gewählten Boden."));
       const sample = region ? landSample : swatch;
       kids.push(tiles(...(region ? REGION_TERRAINS.map((t) => pick(t.id, t.name, sample(t.id))) : []), pick("erase", `Radierer (${terrain(ed.doc.base).name})`, sample(ed.doc.base)), ...(region ? [] : [...floorTiles(pick), addFloor()])));
@@ -177,10 +183,10 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     if (set.tool === "wall") {
       kids.push(h("div", { class: "opts" }, segmented("Zeichenart", [["room", "Raum"], ["line", "Linie"], ["free", "Freihand"]], set.wallMode, (v) => { set.wallMode = v; repaint(); }), segmented("Höhe", HEIGHTS, set.wallLow ? "low" : "full", (v) => { set.wallLow = v === "low"; repaint(); }), snapBox(),
         set.wallMode !== "line" && h("label", { class: "pick" }, h("span", null, "Boden"), h("select", { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; set.roomFloor = (v || null) as TerrainId | null; } }, h("option", { value: "", selected: !set.roomFloor }, "nicht füllen"), allFloors().map((t) => h("option", { value: t.id, selected: t.id === set.roomFloor }, t.name))))));
-      kids.push(tiles(...WALLS.map((w) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.wallStyle === w.id), onclick: () => { set.wallStyle = w.id; set.wallLow = !!w.low; repaint(); } }, wallSample(w.id, set.wallStyle === w.id ? set.wallLow : !!w.low), w.name))),
+      kids.push(tiles(...WALLS.map((w) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.wallStyle === w.id), onclick: () => { set.wallStyle = w.id; set.wallLow = !!w.low; repaint(); } }, wallSample(w.id, set.wallStyle === w.id ? set.wallLow : !!w.low), w.name, lacking(`m-${w.id}`) && lackMark()))),
         h("p", { class: "hint" }, set.wallLow ? "Halbhoch: versperrt den Weg, aber nicht Blick und Licht." : WALLS.find((w) => w.id === set.wallStyle)!.see ? "Versperrt den Weg. Blick und Licht gehen hindurch." : "Versperrt Weg, Blick und Licht."));
     }
-    if (set.tool === "door") kids.push(h("p", { class: "hint" }, "Wähle eine Art und tippe auf eine Wand."), tiles(...DOORS.map(([k, t]) => h("button", { type: "button", class: "tile text", "aria-pressed": String(set.door === k), onclick: () => { set.door = k; repaint(); } }, icon("door"), t))));
+    if (set.tool === "door") kids.push(h("p", { class: "hint" }, "Wähle eine Art und tippe auf eine Wand."), tiles(...DOORS.map(([k, t]) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.door === k), onclick: () => { set.door = k; repaint(); } }, doorSample(k), t, !["secret", "arch"].includes(k) && lacking(`d-${k}`) && lackMark()))));
     if (set.tool === "light") {
       const dark = ed.doc.dark ?? 0, pct = (v: number) => `${Math.round(v * 100)} %`;
       kids.push(h("div", { class: "opts" },
@@ -225,7 +231,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         kids.push(h("div", { class: "field" }, h("span", null, "Maßstab: ein Feld entspricht"), h("div", { class: "scale" }, h("input", { type: "number", min: "0.1", step: "any", inputMode: "decimal", value: String(g.per), "aria-label": "Strecke je Feld", onchange: (e: Event) => { const v = Number((e.target as HTMLInputElement).value); put({ per: v > 0 && v <= 10000 ? v : g.per }); } }), segmented("Einheit", [["km", "km"], ["mi", "Meilen"]], g.unit, (v) => put({ unit: v })))),
           h("label", { class: "check" }, h("input", { type: "checkbox", checked: g.bar, onchange: (e: Event) => put({ bar: (e.target as HTMLInputElement).checked }) }), h("span", null, "Maßstabsleiste einzeichnen")));
       }
-      kids.push(h("div", { class: "field" }, h("span", null, "Stil der Elemente, für alle Karten"), h("button", { type: "button", onclick: () => openLooks({ doc: ed.doc }) }, active()?.name ?? "Standard")));
+      kids.push(h("div", { class: "field" }, h("span", null, "Stil, für alle Karten"), h("button", { type: "button", onclick: () => openLooks({ doc: ed.doc }) }, active()?.name ?? "Standard")));
       kids.push(h("div", { class: "field" }, h("span", null, "Farbstimmung dieser Karte"), h("div", { class: "styles", role: "group", "aria-label": "Farbstimmung" }, STYLES.map((x) => h("button", { type: "button", "aria-pressed": String((ed.doc.style ?? "paint") === x.id), onclick: () => ed.patch({ style: x.id }) }, x.name)))));
       if (ed.doc.grid.kind !== "none") kids.push(h("label", { class: "check" }, h("input", { type: "checkbox", checked: ed.doc.grid.show, onchange: (e: Event) => ed.patch({ grid: { ...ed.doc.grid, show: (e.target as HTMLInputElement).checked } }) }), h("span", null, "Raster anzeigen")));
     }

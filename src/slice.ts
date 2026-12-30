@@ -269,3 +269,23 @@ export function clip(px: Pixels, form: Pixels, reach: number) {
   const m = new Uint8Array(px.w * px.h); for (let p = 0; p < m.length; p++) m[p] = form.data[p * 4 + 3] > 90 ? 1 : 0;
   const g = grow(m, px.w, px.h, Math.max(1, Math.round(reach))); for (let p = 0; p < m.length; p++) if (!g[p]) px.data[p * 4 + 3] = 0;
 }
+/**
+ * Macht ein Bild nahtlos wiederholbar. Ab Pixel start liegt eine Wiederholung der Länge period, danach folgt ihr Anfang noch
+ * einmal. Über die Strecke lap blendet dieser zweite Anfang in den ersten über. across: waagerecht, sonst senkrecht.
+ */
+export function seamless(src: Pixels, start: number, period: number, lap: number, across = true): Pixels {
+  const P = Math.round(period), S = Math.round(start), L = Math.max(1, Math.round(lap)), w = across ? P : src.w, h = across ? src.h : P, data = new Uint8ClampedArray(w * h * 4);
+  const cap = (v: number, n: number) => Math.max(0, Math.min(n - 1, v)), idx = (u: number, v: number) => (across ? cap(v, src.h) * src.w + cap(u, src.w) : cap(u, src.h) * src.w + cap(v, src.w)) * 4;
+  for (let u = 0; u < P; u++) for (let v = 0; v < (across ? h : w); v++) {
+    const a = idx(S + u, v), b = idx(S + P + u, v), t = u < L ? (u + 0.5) / L : 1, ka = src.data[a + 3] * t, kb = src.data[b + 3] * (1 - t), k = ka + kb, o = (across ? v * w + u : u * w + v) * 4;
+    if (k) for (let c = 0; c < 3; c++) data[o + c] = (src.data[a + c] * ka + src.data[b + c] * kb) / k; data[o + 3] = k;
+  }
+  return { w, h, data };
+}
+/** Umriss einer vollflächigen Kachel in ihrer Zelle. Zeilen und Spalten zählen nur, wenn sie überwiegend gefüllt sind, damit einzelne Ausreißer am Rand nicht stören. */
+export function tileRect(src: Pixels, bg: Backdrop, c: { x0: number; y0: number; x1: number; y1: number }) {
+  const W = c.x1 - c.x0, H = c.y1 - c.y0, cols = new Uint32Array(W), rows = new Uint32Array(H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = ((y + c.y0) * src.w + x + c.x0) * 4; if (Math.hypot(src.data[i] - bg.color[0], src.data[i + 1] - bg.color[1], src.data[i + 2] - bg.color[2]) > 110) { cols[x]++; rows[y]++; } }
+  const span = (n: Uint32Array) => { const full = Math.max(...n); let a = 0, b = n.length; while (a < b - 1 && n[a] < full * 0.6) a++; while (b > a + 1 && n[b - 1] < full * 0.6) b--; return [a, b]; };
+  const [x0, x1] = span(cols), [y0, y1] = span(rows); return { x: c.x0 + x0, y: c.y0 + y0, w: x1 - x0, h: y1 - y0 };
+}

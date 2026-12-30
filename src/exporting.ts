@@ -35,7 +35,7 @@ async function buildTiles(doc: MapDoc, ppc: number): Promise<{ files: { name: st
   return { files, specs: items.map((i) => { const d = prop(i.def)!, s = sprite(d, ppc); return { src: `@@${names.get(i.def)}`, name: d.name, x: i.x, y: i.y, w: s.w * i.s, h: s.h * i.s, rot: i.rot, flip: i.flip }; }) };
 }
 
-const leafName = (doc: MapDoc, d: Door, len: number) => `tuer-${{ door: "holz", double: "doppel", grate: "gitter" }[d.kind as "door"]}-${Math.round(len * 100)}${doc.style && doc.style !== "paint" ? `-${doc.style}` : ""}.png`;
+const leafName = (doc: MapDoc, d: Door, len: number) => `tuer-${{ door: "holz", double: "doppel", grate: "gitter" }[d.kind as "door"]}-${Math.round(len * 100)}${doc.style && doc.style !== "paint" ? `-${doc.style}` : ""}${lookPart()}.png`;
 /** Türblätter als eigene Bilder, die Foundry beim Öffnen bewegt. */
 async function buildDoors(doc: MapDoc, ppc: number) {
   const files = new Map<string, { name: string; type: string; data: string }>();

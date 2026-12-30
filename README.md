@@ -68,13 +68,15 @@ Das Auswahlfeld links wechselt zwischen Überblick, vorgegebenen Ablagen, eigene
 
 ## Stile
 
-Ein Stil gibt allen Elementen einen anderen Look, etwa als 3D-Rendering oder Buntstiftskizze. Er gilt für die ganze App: Startbildschirm (*Stil*), *Ebenen* oder Bibliothek öffnen denselben Schalter. Fehlt einem Element das Bild im gewählten Stil, erscheint es im Standard und trägt in der Bibliothek ein Ausrufezeichen. Die Ablage *Ohne Bild in „…“* sammelt diese Elemente.
+Ein Stil gibt Elementen, Böden, Wänden und Türen einen anderen Look, etwa als 3D-Rendering oder Buntstiftskizze. Er gilt für die ganze App: Startbildschirm (*Stil*), *Ebenen* oder Bibliothek öffnen denselben Schalter. Was im gewählten Stil noch kein Bild hat, erscheint im Standard und trägt in der Auswahl ein Ausrufezeichen. Die Ablage *Ohne Bild in „…“* sammelt fehlende Elemente und Böden.
 
-1. *Spritesheets ausgeben* baut Bögen aus der Karte, einer Ablage, der ganzen Bibliothek oder nur aus fehlenden Elementen. Zu jedem Bogen gehört ein fertiger Prompt.
-2. Wandle den Bogen in Nano Banana um, Seitenverhältnis 4:3.
-3. *Ergebnis einlesen* erkennt, zu welchem Bogen das Bild gehört, stellt die Elemente frei und passt ihre Größe an. Im Vergleich mit der Vorlage verwirfst Du, was nicht passt.
+1. *Spritesheets ausgeben*: Stil und Umfang wählen, Bögen sichern, *Prompt kopieren*. Der Prompt gilt für alle Bögen. Nur Kartensymbole in Vorderansicht bekommen einen eigenen.
+2. Mehrere Bögen zusammen in Gemini hochladen, etwa drei auf einmal, und den Prompt einfügen. Seitenverhältnis 4:3.
+3. *Ergebnisse einlesen*: alle Bilder auf einmal wählen, prüfen, übernehmen. Die Werkstatt erkennt die Bögen von selbst.
 
-Der Stil-Prompt beschreibt nur Material, Farbe und Zeichenweise. Ein Referenzbild hilft, spätere Bögen im selben Look zu halten. Stile und Bilder gehen mit durch den Geräte-Sync, die Auswahl des Stils bleibt je Gerät. Böden, Wände, Türen sowie die Wälder und Berge der Regionalkarten haben noch keine Stile. Kartendateien enthalten keine Stilbilder.
+Bodenmuster schneidet die Werkstatt aus und macht sie wieder nahtlos. Wandstreifen wiederholen sich entlang der Wand und werden an Ecken auf Gehrung geschnitten. Türblätter für Foundry übernehmen den Stil.
+
+Der Stil-Prompt beschreibt nur Material, Farbe und Zeichenweise. Ein Referenzbild hilft, spätere Bögen im selben Look zu halten. Stile und Bilder gehen mit durch den Geräte-Sync, die Auswahl des Stils bleibt je Gerät. Die Wälder, Berge, Straßen und Küstenlinien der Regionalkarten sowie Geheimtüren haben keine Stile. Kartendateien enthalten keine Stilbilder.
 
 Die *Farbstimmung* unter *Ebenen* (Pergament, Mondnacht, Düster) färbt dagegen eine einzelne Karte ein.
 

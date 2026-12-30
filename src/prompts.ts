@@ -23,16 +23,15 @@ export function sheetPrompt(items: string[]): string {
 export const STYLE_RENDER = "Realistisches, hochwertiges 3D-Rendering mit physikalisch korrekten Materialien. Holz mit sichtbarer Maserung, Kratzern und abgenutzten Kanten, geschmiedetes Eisen mit Hammerspuren und leichtem Rost, rauer Naturstein, gewebter Stoff mit Falten, dichtes Laub aus einzelnen Blättern. Natürliche, leicht gedämpfte Farben. Feine Schattierung nur innerhalb der Objekte, damit Tiefe entsteht. Keine gezeichneten Konturlinien.";
 export const STYLE_PENCIL = "Handgezeichnete Buntstiftskizze aus einem Reisetagebuch. Lockere, leicht zittrige Zeichnung in dunkelbraunem Buntstift mit klarer, geschlossener Außenkontur, keine Striche darüber hinaus. Flächen mit sichtbaren, schräg geführten Strichlagen gefüllt, Schattierung durch dichtere Kreuzschraffur. Die Körnung von rauem Zeichenpapier erscheint nur innerhalb der Objekte, zwischen den Strichen scheint cremefarbenes Papier durch. Warme, gedeckte Farben. Jedes Objekt ist innerhalb seiner Kontur vollständig deckend.";
 
-/** Prompt für einen Bogen. Er richtet sich an Nano Banana, das Anweisungen und Ausschlüsse zuverlässig befolgt. */
-export function stylePrompt(style: string, o: { texts: string[]; cols: number; rows: number; regional: boolean; ref: boolean }): string {
-  const n = o.texts.length, free = o.cols * o.rows - n, one = n === 1;
+/** Ein Prompt für mehrere Bögen auf einmal. Die Objekte zu benennen ist nicht nötig, die Bildmodelle halten sich an die Vorlage. */
+export function commonPrompt(style: string, o: { regional: boolean; ref: boolean; surfaces: boolean }): string {
   return [
-    `Wandle das ${o.ref ? "erste angehängte" : "angehängte"} Bild in einen neuen Grafikstil um. Es ist ein Bogen mit ${one ? "einem einzelnen Objekt" : `${n} einzelnen Objekten`} ${o.regional ? "einer Fantasy-Landkarte, gezeichnet in flacher Vorderansicht wie auf alten Karten" : "einer Fantasy-Battlemap in senkrechter Draufsicht"}${one ? "" : `, angeordnet in ${o.rows} ${o.rows === 1 ? "Reihe" : "Reihen"} zu ${o.cols} Feldern`}.${free ? ` ${free === 1 ? "Das letzte Feld unten rechts bleibt" : `Die letzten ${free} Felder unten rechts bleiben`} leer.` : ""}`,
-    ...(o.ref ? ["Das zweite angehängte Bild zeigt den gewünschten Grafikstil. Übernimm daraus nur Materialien, Farbwelt und Zeichenweise, keine Objekte."] : []),
+    `Wandle ${o.ref ? "die angehängten Bögen" : "die angehängten Bilder"} in einen neuen Grafikstil um. Gib jedes als eigenes Bild aus.`,
+    ...(o.ref ? ["Das letzte angehängte Bild ist nur die Stilvorlage und wird nicht umgewandelt. Übernimm daraus Materialien, Farbwelt und Zeichenweise, keine Objekte."] : []),
     "Behalte exakt bei: Anzahl, Reihenfolge, Position, Größe, Ausrichtung und Umriss jedes Objekts sowie das Seitenverhältnis 4:3. Ändere nur Material, Oberfläche und Zeichenweise.",
-    `${one ? "Das Objekt" : "Die Objekte von links nach rechts, von oben nach unten"}:\n${o.texts.map((t, i) => `${i + 1}. ${t}`).join("\n")}`,
+    ...(o.surfaces ? ["Quadratische Flächen sind Bodenmuster, waagerechte Streifen sind Mauern und Türen von oben. Behalte ihr Muster und ihre Fugen genau an derselben Stelle. Fülle sie gleichmäßig bis an die Kante, ohne Rahmen, Helligkeitsverlauf oder zusätzliche Gegenstände."] : []),
     `Stil: ${style.trim()}`,
-    o.regional ? "Kamera: Behalte die Vorderansicht jedes Symbols bei, ohne räumliche Drehung." : "Kamera: streng senkrecht von oben, orthografisch, ohne Perspektive. Es sind keine Seitenflächen zu sehen.",
+    o.regional ? "Kamera: Behalte die flache Vorderansicht jedes Kartensymbols bei, ohne räumliche Drehung." : "Kamera: streng senkrecht von oben, orthografisch, ohne Perspektive. Es sind keine Seitenflächen zu sehen.",
     "Licht: weiches, gleichmäßiges Licht direkt von oben. Kein Schatten auf dem Hintergrund, kein Lichtschein um Flammen, Lampen oder Kristalle.",
     "Hintergrund: durchgehend einfarbig reines Magenta #FF00FF, ohne Verlauf, Struktur oder Spiegelung. Kein Magenta-Farbstich auf den Objekten.",
     "Keine Texte, Ziffern, Rahmen, Rasterlinien oder zusätzlichen Objekte.",

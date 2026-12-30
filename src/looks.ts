@@ -1,7 +1,10 @@
-import { allProps, prop, setSkins, type PropDef } from "./props";
+import { allParts, kindOf, part, type Kind } from "./parts";
+import { allProps, setSkins, type PropDef } from "./props";
 import { STYLE_PENCIL, STYLE_RENDER } from "./prompts";
 import { deleteLooks, listLooks, lookKeys, putLooks, skinsOf } from "./store";
-import { uid } from "./types";
+import { isRegionTerrain, setFloorSkins } from "./textures";
+import { uid, type WallStyle } from "./types";
+import { makeWallSkin, setWallSkins, type WallSkin } from "./wallskin";
 
 /*
  * Stile: Jedes Element kann neben seiner gezeichneten Form ein fertiges Bild je Stil haben. Gewählt wird ein Stil
@@ -22,12 +25,13 @@ export const TEMPLATES: Look[] = [
 ];
 const isTemplate = (id: string) => TEMPLATES.some((t) => t.id === id);
 export const styleable = (id: string) => !id.startsWith("t-");
-export const isRegional = (id: string) => id.startsWith("r-");
+export const isRegional = (id: string) => id.startsWith("r-") || (id.startsWith("b-") && isRegionTerrain(id.slice(2)));
+export const everything = (): PropDef[] => [...allProps().filter((d) => styleable(d.id)), ...allParts()];
 const skinKey = (look: string, el: string) => `${look}_${el}`;
 
 /* ---------- Prüfen, auch für den Geräte-Sync ---------- */
 const text = (v: unknown, n: number): v is string => typeof v === "string" && v.length > 0 && v.length <= n;
-const JPG = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, EL = /^[a-z0-9-]{1,40}$|^u-[A-Za-z0-9]{16}$/;
+const JPG = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, EL = /^[a-z0-9-]{1,40}$|^(u|b-f)-[A-Za-z0-9]{16}$/;
 const okSheet = (s: Sheet) => !!s && Array.isArray(s.ids) && s.ids.length > 0 && s.ids.length <= 24 && s.ids.every((i) => typeof i === "string" && EL.test(i)) && Number.isInteger(s.cols) && Number.isInteger(s.rows) && s.cols >= 1 && s.rows >= 1 && s.cols * s.rows >= s.ids.length && s.cols * s.rows <= 24;
 export function parseLook(x: unknown): LookRecord | null {
   const r = x as Look & Skin; if (!r || typeof r.id !== "string" || typeof r.at !== "number") return null;
@@ -52,6 +56,8 @@ export const hasSkin = (l: string, el: string) => have.has(skinKey(l, el));
 /** Im gewählten Stil noch ohne Bild. Im Standard fehlt nie etwas. */
 export const lacking = (el: string) => !!active() && styleable(el) && !hasSkin(on!, el);
 export const countOf = (l: string) => { let n = 0; for (const k of have) if (k.startsWith(`${l}_`)) n++; return n; };
+/** Kurzform für Hinweise wie „14 von 160 Teilen“. */
+export const total = () => everything().length;
 /** Ändert sich mit Stil und Bildern: für Vorschaubilder und Dateinamen in Foundry. */
 export const lookTag = () => (active() ? `${on!.slice(2, 8).toLowerCase()}-${rev.toString(36)}` : "");
 
@@ -64,13 +70,15 @@ export function join(img: HTMLImageElement, mask: HTMLImageElement): HTMLCanvasE
 }
 let turn = 0;
 async function apply() {
-  const t = ++turn, l = active(), list = l ? ((await skinsOf(l.id)) as Skin[]) : [], m = new Map<string, (c: CanvasRenderingContext2D) => void>();
+  const t = ++turn, l = active(), list = l ? ((await skinsOf(l.id)) as Skin[]) : [], m = new Map<string, (c: CanvasRenderingContext2D) => void>(), floors = new Map<string, HTMLImageElement>(), walls = new Map<WallStyle, WallSkin>();
   await Promise.allSettled(list.map(async (s) => {
     const el = s.id.slice(s.id.indexOf("_") + 1), [img, mask] = await Promise.all([load(s.src), load(s.mask)]);
-    m.set(el, (c) => { const d = prop(el)!; c.drawImage(join(img, mask), (s.x - s.w / 2) * d.w, (s.y - s.h / 2) * d.h, s.w * d.w, s.h * d.h); });
+    if (el.startsWith("b-")) { floors.set(el.slice(2), img); return; }
+    if (el.startsWith("m-")) { const d = part(el); if (d) walls.set(el.slice(2) as WallStyle, makeWallSkin(join(img, mask), s.y * d.h, s.h * d.h)); return; }
+    m.set(el, (c) => { const d = part(el)!; c.drawImage(join(img, mask), (s.x - s.w / 2) * d.w, (s.y - s.h / 2) * d.h, s.w * d.w, s.h * d.h); });
   }));
   if (t !== turn) return;
-  rev = list.reduce((a, s) => Math.max(a, s.at), 0) + list.length; setSkins(m);
+  rev = list.reduce((a, s) => Math.max(a, s.at), 0) + list.length; setSkins(m); setFloorSkins(floors); setWallSkins(walls);
 }
 const changed = () => dispatchEvent(new Event("look"));
 async function reload() {
@@ -98,7 +106,7 @@ export const dropSkins = (l: string, els: string[]) => dropLooks(els.map((e) => 
 /** Löscht einen Stil samt Bildern. Vorlagen kehren in ihren Ausgangszustand zurück. */
 export async function dropLook(id: string) { if (on === id && !isTemplate(id)) await setActive(null); await dropLooks([...(stored.has(id) ? [id] : []), ...[...have].filter((k) => k.startsWith(`${id}_`))]); }
 /** Mit einem eigenen Element verschwinden auch seine Bilder. */
-export async function forgetElement(el: string, bySync = false) { const k = [...have].filter((x) => x.endsWith(`_${el}`)); if (k.length) await dropLooks(k, bySync); }
+export async function forgetElement(el: string, bySync = false) { const k = [...have].filter((x) => x.endsWith(`_${el}`) || x.endsWith(`_b-${el}`)); if (k.length) await dropLooks(k, bySync); }
 export const newLook = (): Look => ({ id: `s-${uid()}`, name: "Neuer Stil", prompt: "", sheets: [], at: Date.now() });
 export { isTemplate, skinKey };
 
@@ -106,19 +114,20 @@ export { isTemplate, skinKey };
 export const SHEET_W = 2048, SHEET_H = 1536;
 const GRIDS: [number, number][] = [[1, 1], [2, 1], [2, 2], [3, 2], [4, 2], [3, 3], [4, 3]];
 export const gridFor = (n: number): [number, number] => GRIDS.find(([c, r]) => c * r >= n)!;
-/** Verteilt Elemente auf Bögen. Große kommen zu sechst auf einen Bogen, damit sie scharf genug werden; Kartensymbole bleiben unter sich. */
+/** Wie viele Teile einer Art auf einen Bogen kommen. Große und Böden zu sechst, damit sie scharf genug werden; Wandstreifen zu viert untereinander. */
+const LIMIT: Record<Kind | "big", number> = { item: 12, big: 6, surface: 6, strip: 4, door: 6 };
 export function makeSheets(ids: string[]): Sheet[] {
-  const all = [...new Set(ids)].filter(styleable).flatMap((i) => prop(i) ?? []), out: Sheet[] = [], big = (d: PropDef) => Math.min(d.w, d.h) >= 2;
-  for (const [list, max] of [[all.filter((d) => !isRegional(d.id) && !big(d)), 12], [all.filter((d) => !isRegional(d.id) && big(d)), 6], [all.filter((d) => isRegional(d.id)), 12]] as [PropDef[], number][]) {
-    const n = Math.ceil(list.length / max);
-    for (let k = 0; k < n; k++) { const part = list.slice(Math.floor((k * list.length) / n), Math.floor(((k + 1) * list.length) / n)), [cols, rows] = gridFor(part.length); out.push({ ids: part.map((d) => d.id), cols, rows }); }
-  }
-  return out;
+  const groups = new Map<string, { max: number; kind: Kind; ids: string[] }>(["item", "big", "surface", "strip", "door", "r-item", "r-surface"].map((k) => [k, { max: LIMIT[k.replace("r-", "") as Kind], kind: (k === "big" ? "item" : k.replace("r-", "")) as Kind, ids: [] }]));
+  for (const i of new Set(ids)) { const d = styleable(i) && part(i); if (!d) continue; const k = kindOf(i); groups.get(isRegional(i) ? `r-${k}` : k === "item" && Math.min(d.w, d.h) >= 2 ? "big" : k)!.ids.push(i); }
+  return [...groups.values()].flatMap(({ max, kind, ids: l }) => {
+    const n = Math.ceil(l.length / max);
+    return Array.from({ length: n }, (_, k): Sheet => { const use = l.slice(Math.floor((k * l.length) / n), Math.floor(((k + 1) * l.length) / n)), [cols, rows] = kind === "strip" ? [1, use.length] : kind === "door" ? [Math.min(2, use.length), Math.ceil(use.length / 2)] : gridFor(use.length); return { ids: use, cols, rows }; });
+  });
 }
 export const sameSheet = (a: Sheet, b: Sheet) => a.cols === b.cols && a.ids.join() === b.ids.join();
 /** Alle Bögen, zu denen ein Bild gehören kann: die zuletzt ausgegebenen zuerst, dann der Testbogen und die ganze Bibliothek. */
 export function knownSheets(l: Look): Sheet[] {
-  const r: Sheet[] = []; for (const s of [...l.sheets].reverse().concat(TEST_SHEET, makeSheets(allProps().map((d) => d.id)))) if (!r.some((x) => sameSheet(x, s))) r.push(s); return r;
+  const r: Sheet[] = []; for (const s of [...l.sheets].reverse().concat(TEST_SHEET, makeSheets(everything().map((d) => d.id)))) if (!r.some((x) => sameSheet(x, s))) r.push(s); return r;
 }
 /** Merkt sich einen ausgegebenen Bogen, damit das Ergebnis später wieder zugeordnet werden kann, auch auf einem anderen Gerät. */
 export async function rememberSheets(id: string, list: Sheet[]) {
@@ -143,7 +152,8 @@ const sizes = new Map<string, Extent>();
 /** Tatsächlich bemalte Fläche in Feldern, Mitte relativ zur Mitte des Elements. */
 export function extent(d: PropDef): Extent {
   const key = `${d.id}|${d.w}|${d.h}`; let e = sizes.get(key); if (e) return e;
-  const k = 200 / Math.max(d.w, d.h), cv = solid(d, k), { data } = cv.getContext("2d")!.getImageData(0, 0, cv.width, cv.height); let x0 = cv.width, y0 = cv.height, x1 = 0, y1 = 0;
+  if (kindOf(d.id) === "surface") return { x: 0, y: 0, w: d.w, h: d.h };
+  const k = (kindOf(d.id) === "strip" ? 900 : 200) / Math.max(d.w, d.h), cv = solid(d, k), { data } = cv.getContext("2d")!.getImageData(0, 0, cv.width, cv.height); let x0 = cv.width, y0 = cv.height, x1 = 0, y1 = 0;
   for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) if (data[(y * cv.width + x) * 4 + 3] > 90) { if (x < x0) x0 = x; if (x >= x1) x1 = x + 1; if (y < y0) y0 = y; if (y >= y1) y1 = y + 1; }
   e = x1 > x0 ? { x: ((x0 + x1) / 2 - cv.width / 2) / k, y: ((y0 + y1) / 2 - cv.height / 2) / k, w: (x1 - x0) / k, h: (y1 - y0) / k } : { x: 0, y: 0, w: d.w, h: d.h };
   sizes.set(key, e); return e;
@@ -158,7 +168,8 @@ export function drawSheet(s: Sheet, k = 1): HTMLCanvasElement {
   const c: C = cv.getContext("2d", { willReadFrequently: true })!; c.fillStyle = "#ff00ff"; c.fillRect(0, 0, cv.width, cv.height); c.imageSmoothingQuality = "high";
   const cw = cv.width / s.cols, ch = cv.height / s.rows, u = Math.min(cw, ch);
   s.ids.forEach((id, i) => {
-    const d = prop(id); if (!d) return; const e = extent(d), f = Math.min((0.664 * u) / Math.max(e.w, e.h), (0.586 * u) / Math.sqrt(e.w * e.h)), w = e.w * f, h = e.h * f;
+    const d = part(id); if (!d) return; const e = extent(d), kind = kindOf(id), fit = (a: number, b: number) => Math.min((a * cw) / e.w, (b * ch) / e.h);
+    const f = kind === "surface" ? fit(0.86, 0.86) : kind === "strip" ? fit(0.9, 0.72) : kind === "door" ? fit(0.8, 0.66) : Math.min((0.664 * u) / Math.max(e.w, e.h), (0.586 * u) / Math.sqrt(e.w * e.h)), w = e.w * f, h = e.h * f;
     c.drawImage(cropped(d, Math.max(24, w, h)), ((i % s.cols) + 0.5) * cw - w / 2, (Math.floor(i / s.cols) + 0.5) * ch - h / 2, w, h);
   });
   return cv;
