@@ -1,15 +1,16 @@
 import type { Asset } from "./assets";
+import type { LookRecord } from "./looks";
 import { isOwn, PROPS } from "./props";
 import { isTerrain } from "./textures";
 import { LIGHT_KINDS, CROSS_KINDS, ROUTE_KINDS, WALL_STYLES, type MapDoc } from "./types";
 
-export interface Saved { id: string; name: string; updated: number; doc: MapDoc; thumb: string }
+export interface Saved { id: string; name: string; updated: number; doc: MapDoc; thumb: string; /** Stil, in dem das Vorschaubild gezeichnet ist. Bleibt auf dem Gerät. */ look?: string }
 
 let dbp: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
   return (dbp ??= new Promise((ok, no) => {
-    const r = indexedDB.open("battlemap-werkstatt", 2);
-    r.onupgradeneeded = () => { for (const s of ["maps", "assets"]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: "id" }); };
+    const r = indexedDB.open("battlemap-werkstatt", 3);
+    r.onupgradeneeded = () => { for (const s of ["maps", "assets", "looks"]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: "id" }); };
     r.onsuccess = () => {
       // Ein zweiter, neuerer Tab darf die Datenbank aktualisieren, statt an diesem hier hängen zu bleiben
       r.result.onversionchange = () => { r.result.close(); dbp = null; };
@@ -37,6 +38,13 @@ export async function deleteMap(id: string, bySync = false) { await tx("readwrit
 
 export const listAssets = () => tx<Asset[]>("readonly", (s) => s.getAll(), "assets");
 export async function deleteAsset(id: string, bySync = false) { await tx("readwrite", (s) => s.delete(id), "assets"); if (!bySync) mark(`elemente/${id}.json`); }
+/* Stile und ihre Bilder liegen in einem Speicher: „s-…“ ist der Stil, „s-…_element“ ein Bild davon. */
+export const getLook = (id: string) => tx<LookRecord | undefined>("readonly", (s) => s.get(id), "looks");
+export const listLooks = () => tx<LookRecord[]>("readonly", (s) => s.getAll(), "looks");
+export const lookKeys = async () => (await tx<IDBValidKey[]>("readonly", (s) => s.getAllKeys(), "looks")) as string[];
+export const skinsOf = (look: string) => tx<LookRecord[]>("readonly", (s) => s.getAll(IDBKeyRange.bound(`${look}_`, `${look}_\uffff`)), "looks");
+export async function putLooks(list: LookRecord[]) { if (list.length) await tx("readwrite", (s) => list.map((a) => s.put(a))[list.length - 1], "looks"); }
+export async function deleteLooks(ids: string[], bySync = false) { if (!ids.length) return; await tx("readwrite", (s) => ids.map((i) => s.delete(i))[ids.length - 1], "looks"); if (!bySync) for (const i of ids) mark(`stile/${i}.json`); }
 /** Alle oder keines: ein halbes Set wäre schwer zu bemerken. */
 export async function putAssets(list: Asset[]) {
   if (list.length) await tx("readwrite", (s) => list.map((a) => s.put(a))[list.length - 1], "assets");

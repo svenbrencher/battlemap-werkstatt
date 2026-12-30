@@ -234,6 +234,11 @@ export function setOwn(d: PropDef) { own.set(d.id, d); forget(d.id); }
 export function dropOwn(id: string) { own.delete(id); forget(id); }
 function forget(id: string) { for (const k of cache.keys()) if (k.startsWith(id + "|")) cache.delete(k); }
 
+/** Bilder des gewählten Stils. Größe, Ebene und Schatten bleiben die des Elements, nur gezeichnet wird anders. */
+let skins = new Map<string, (c: C) => void>();
+export function setSkins(m: Map<string, (c: C) => void>) { skins = m; cache.clear(); }
+export const skinned = (id: string) => skins.has(id);
+
 export interface Sprite { img: HTMLCanvasElement; shadow: HTMLCanvasElement | null; w: number; h: number }
 const PAD = 0.12;
 const cache = new Map<string, Sprite>();
@@ -247,7 +252,7 @@ export function sprite(d: PropDef, ppc: number): Sprite {
   const w = d.w + PAD * 2, h = d.h + PAD * 2;
   const mk = () => { const c = document.createElement("canvas"); c.width = Math.ceil(w * lod); c.height = Math.ceil(h * lod); return c; };
   const img = mk(), c = img.getContext("2d")!;
-  c.imageSmoothingQuality = "high"; c.setTransform(lod, 0, 0, lod, (w / 2) * lod, (h / 2) * lod); d.draw(c);
+  c.imageSmoothingQuality = "high"; c.setTransform(lod, 0, 0, lod, (w / 2) * lod, (h / 2) * lod); (skins.get(d.id) ?? d.draw)(c);
   let shadow: HTMLCanvasElement | null = null;
   if (d.tall) {
     shadow = mk(); const q = shadow.getContext("2d")!;

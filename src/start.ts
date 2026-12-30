@@ -1,7 +1,9 @@
 import { parseAssets, saveAssets } from "./assets";
+import { active, lookTag } from "./looks";
+import { openLooks } from "./lookui";
 import { createMap, PRESETS, SIZES } from "./presets";
 import { renderMap } from "./render";
-import { deleteMap, listMaps, parseMap, saveMap, type Saved } from "./store";
+import { deleteMap, getMap, listMaps, parseMap, saveMap, type Saved } from "./store";
 import { syncButton } from "./sync";
 import type { GridKind, MapDoc } from "./types";
 import { dialog, h, icon, toast } from "./ui";
@@ -20,6 +22,9 @@ export function thumbnail(doc: MapDoc, max = 520): string {
   return c.toDataURL("image/jpeg", 0.75);
 }
 
+/** Karte samt Vorschaubild im gewählten Stil, fertig zum Speichern. */
+export const savedOf = (doc: MapDoc): Saved => ({ id: doc.id, name: doc.name, updated: doc.updated, doc, thumb: thumbnail(doc), look: lookTag() });
+
 export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
   let alive = true;
   const saved = h("section", { class: "saved", hidden: true });
@@ -35,13 +40,16 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
   const mark = () => buttons.forEach((x) => x.b.setAttribute("aria-pressed", String(x.p.id === choice.preset)));
   mark();
   // Vorschaubilder nacheinander zeichnen, damit die Seite sofort bedienbar ist
-  (async () => {
+  let round = 0;
+  const pictures = async () => {
+    const t = ++round;
     for (const { p, pic } of buttons) {
-      let c = thumbs.get(p.id);
-      if (!c) { await new Promise((r) => setTimeout(r, 16)); if (!alive) return; c = renderMap(createMap(p, "none", 24, 16, true), 24, { ground: true, grid: false, secret: false, static: true, objects: true, creatures: false }); thumbs.set(p.id, c); }
+      const key = `${p.id}|${lookTag()}`; let c = thumbs.get(key); if (t !== round) return;
+      if (!c) { await new Promise((r) => setTimeout(r, 16)); if (!alive || t !== round) return; c = renderMap(createMap(p, "none", 24, 16, true), 24, { ground: true, grid: false, secret: false, static: true, objects: true, creatures: false }); thumbs.set(key, c); }
       pic.replaceChildren(c);
     }
-  })();
+  };
+  void pictures();
 
   function drawForm() {
     const p = PRESETS.find((x) => x.id === choice.preset)!;
@@ -72,8 +80,19 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
         const d = dialog("Karte löschen", h("p", null, `„${m.name}“ wird von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.`), h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: async () => { await deleteMap(m.id); d.close(); load(); } }, "Karte löschen"), h("button", { type: "button", onclick: () => d.close() }, "Behalten")));
       } }, icon("trash"))))));
   }
-  load();
-  const refresh = () => void load(), sync = syncButton(); addEventListener("sync-data", refresh);
+  /** Vorschaubilder nachzeichnen, die noch einen anderen Stil zeigen. */
+  async function redo() {
+    const tag = lookTag(); let n = 0;
+    for (const { id, look } of await listMaps().catch(() => [])) {
+      if ((look ?? "") === tag) continue; await new Promise((r) => setTimeout(r, 16)); if (!alive || tag !== lookTag()) return;
+      const m = await getMap(id); if (m) { await saveMap(savedOf(m.doc)).catch(() => {}); n++; }
+    }
+    if (n && alive) void load();
+  }
+  void load().then(redo);
+  const refresh = () => void load().then(redo), sync = syncButton(); addEventListener("sync-data", refresh);
+  const styleName = () => `Stil: ${active()?.name ?? "Standard"}`, style = h("button", { type: "button", onclick: () => openLooks() }, styleName());
+  const restyle = () => { style.textContent = styleName(); void pictures(); refresh(); }; addEventListener("look", restyle);
 
   const pick = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async () => {
     const f = pick.files?.[0]; pick.value = ""; if (!f) return;
@@ -84,14 +103,14 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
       const doc = parseMap(text); delete (doc as { assets?: unknown }).assets;
       if (extra.length) await saveAssets(extra);
       const old = (await listMaps().catch(() => [])).find((m) => m.id === doc.id);
-      const go = async () => { await saveMap({ id: doc.id, name: doc.name, updated: doc.updated, doc, thumb: thumbnail(doc) }).catch(() => {}); open(doc); };
+      const go = async () => { await saveMap(savedOf(doc)).catch(() => {}); open(doc); };
       if (!old || old.updated <= doc.updated) return go();
       const d = dialog("Ältere Fassung öffnen", h("p", null, `Auf diesem Gerät liegt eine neuere Fassung von „${doc.name}“. Die Datei würde sie ersetzen.`), h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: () => { d.close(); go(); } }, "Neuere Fassung ersetzen"), h("button", { type: "button", onclick: () => d.close() }, "Neuere behalten")));
     } catch (e) { toast((e as Error).message); }
   } });
 
   root.replaceChildren(h("main", { class: "start" },
-    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("div", { class: "row" }, sync.el, h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen")), pick),
+    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("div", { class: "row" }, sync.el, style, h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen")), pick),
     saved, h("section", null, h("h2", null, "Neue Karte"), h("div", { class: "bench" }, sheets, form))));
-  return () => { alive = false; sync.stop(); removeEventListener("sync-data", refresh); };
+  return () => { alive = false; sync.stop(); removeEventListener("sync-data", refresh); removeEventListener("look", restyle); };
 }

@@ -346,11 +346,11 @@ function drawLabel(c: C, it: Item) {
 }
 
 /*
- * Kartenstile liegen als Farbschichten über der fertigen Karte. Damit greifen sie auch bei
+ * Farbstimmungen liegen als Farbschichten über der fertigen Karte. Damit greifen sie auch bei
  * importierten Bildern und ziehen Elemente aus verschiedenen Quellen optisch zusammen.
  */
 export const STYLES: { id: MapStyle; name: string; steps: [GlobalCompositeOperation, string][] }[] = [
-  { id: "paint", name: "Gemalt", steps: [] },
+  { id: "paint", name: "Natürlich", steps: [] },
   { id: "parchment", name: "Pergament", steps: [["saturation", "hsl(0 0% 50%)"], ["screen", "#5a544b"], ["multiply", "#f0dcb0"]] },
   { id: "moon", name: "Mondnacht", steps: [["saturation", "hsl(0 0% 50% / .6)"], ["multiply", "#7688b8"]] },
   { id: "grim", name: "Düster", steps: [["saturation", "hsl(0 0% 50% / .5)"], ["multiply", "#b99a86"]] },

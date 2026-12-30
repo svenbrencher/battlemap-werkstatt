@@ -1,4 +1,5 @@
 import { assets, cleanTag, floorAssets, isFav, layerFor, ownCats, propAssets, recent, removeAsset, saveAssets, sets, type Asset } from "./assets";
+import { active, lacking } from "./looks";
 import { allProps, CATEGORIES, REGION_CATEGORIES } from "./props";
 import { openEdit } from "./sheet";
 import { listMaps } from "./store";
@@ -10,7 +11,7 @@ import { dialog, h, icon, toast } from "./ui";
  * Eigene Ablagen stehen als Text am Element selbst. Damit gleicht der Geräte-Sync sie ohne Zutun mit ab.
  */
 export interface Entry { id: string; name: string; cat: string; own?: Asset }
-/** view: alle, fav, neu, eigene, cat:<Name> oder set:<Kennung>. */
+/** view: alle, fav, neu, eigene, fehlt, cat:<Name> oder set:<Kennung>. */
 export interface Filter { floors: boolean; region: boolean; view: string; query: string; tag: string }
 export type Sort = "std" | "name" | "new" | "size";
 
@@ -30,7 +31,7 @@ export function views(f: Filter): { group: string; list: [string, string, number
   const all = entries(f), n = (k: string) => all.filter((e) => e.cat === k).length, rec = recent();
   const std = [...stdCats(f), ...(f.floors ? [] : [...CATEGORIES, ...REGION_CATEGORIES].filter((c) => !stdCats(f).includes(c) && n(c)))];
   return [
-    { group: "Überblick", list: [["alle", f.floors ? "Alle Böden" : "Alle Elemente", all.length], ...(f.floors ? [] : [["fav", "Favoriten", all.filter((e) => isFav(e.id)).length], ["neu", "Zuletzt benutzt", all.filter((e) => rec.includes(e.id)).length]] as [string, string, number][]), ["eigene", "Alle eigenen", all.filter((e) => e.own).length]] },
+    { group: "Überblick", list: [["alle", f.floors ? "Alle Böden" : "Alle Elemente", all.length], ...(f.floors ? [] : [["fav", "Favoriten", all.filter((e) => isFav(e.id)).length], ["neu", "Zuletzt benutzt", all.filter((e) => rec.includes(e.id)).length]] as [string, string, number][]), ["eigene", "Alle eigenen", all.filter((e) => e.own).length], ...(active() && !f.floors ? [["fehlt", `Ohne Bild in „${active()!.name}“`, all.filter((e) => lacking(e.id)).length]] as [string, string, number][] : [])] },
     { group: "Vorgegebene Ablagen", list: std.map((c) => [`cat:${c}`, c, n(c)]) },
     { group: "Eigene Ablagen", list: ownCats(f.floors).map((c) => [`cat:${c}`, c, n(c)]) },
     { group: "Importierte Sets", list: sets(f.floors).map((s) => [`set:${s.id}`, s.name, s.list.length]) },
@@ -41,7 +42,7 @@ export function views(f: Filter): { group: string; list: [string, string, number
 export function find(f: Filter): Entry[] {
   const q = f.query.trim().toLowerCase().replace(/^#/, ""), all = entries(f), rec = recent(), order = [...stdCats(f), ...ownCats(f.floors)];
   let l = q ? all.filter((e) => [e.name, e.cat, e.own?.setName ?? "", ...(e.own?.tags ?? [])].some((t) => t.toLowerCase().includes(q)))
-    : f.view === "alle" ? all : f.view === "eigene" ? all.filter((e) => e.own) : f.view === "fav" ? all.filter((e) => isFav(e.id)) : f.view === "neu" ? rec.flatMap((id) => all.find((e) => e.id === id) ?? [])
+    : f.view === "alle" ? all : f.view === "eigene" ? all.filter((e) => e.own) : f.view === "fehlt" ? all.filter((e) => lacking(e.id)) : f.view === "fav" ? all.filter((e) => isFav(e.id)) : f.view === "neu" ? rec.flatMap((id) => all.find((e) => e.id === id) ?? [])
     : f.view.startsWith("set:") ? all.filter((e) => e.own?.set === f.view.slice(4)) : all.filter((e) => e.cat === f.view.slice(4));
   if (f.tag) l = l.filter((e) => e.own?.tags?.includes(f.tag));
   const area = (e: Entry) => (e.own ? e.own.w * e.own.h : sizes.get(e.id) ?? 0);
@@ -74,13 +75,16 @@ export function tagRow(f: Filter, on: () => void): HTMLElement | null {
 }
 export const nothing = (f: Filter) => h("p", { class: "hint" }, f.query ? `Zu „${f.query}“ gibt es nichts.` : f.view === "fav" ? "Noch leer. Wähle ein Element auf der Karte und tippe auf den Stern." : f.view === "neu" ? "Noch leer. Hier erscheint, was Du zuletzt gesetzt hast." : f.view === "eigene" ? "Noch leer. Importiere eigene Bilder." : "Diese Ablage ist leer.");
 
-export interface Browse { filter: Filter; pic: (e: Entry) => HTMLElement; current: string | null; pick: (e: Entry) => void; add: () => void; changed: () => void }
+/** Ausrufezeichen an Elementen, die im gewählten Stil noch kein Bild haben. */
+export const lackMark = () => h("span", { class: "lack", role: "img", "aria-label": "fehlt im Stil", title: `Im Stil „${active()?.name}“ noch ohne Bild` }, "!");
+
+export interface Browse { filter: Filter; pic: (e: Entry) => HTMLElement; current: string | null; pick: (e: Entry) => void; add: () => void; changed: () => void; sheets: (ids: string[], label: string) => void; looks: () => void }
 
 /** Die ganze Bibliothek in einem Fenster: senkrecht blättern, filtern, sortieren, aufräumen. */
 export function openLibrary(o: Browse) {
   const f = o.filter, picked = new Set<string>(); let tidy = false;
-  const head = h("div", { class: "libhead" }), tags = h("div", null), grid = h("div", { class: "libgrid" }), foot = h("div", { class: "libfoot" });
-  const d = dialog(f.floors ? "Böden" : "Elemente", head, tags, grid, foot); d.classList.add("wide", "library"); d.addEventListener("close", o.changed);
+  const head = h("div", { class: "libhead" }), tags = h("div", null), grid = h("div", { class: "libgrid" }), foot = h("div", { class: "libfoot" }), again = () => draw();
+  const d = dialog(f.floors ? "Böden" : "Elemente", head, tags, grid, foot); d.classList.add("wide", "library"); d.addEventListener("close", () => { removeEventListener("look", again); o.changed(); }); addEventListener("look", again);
   const search = h("input", { type: "search", placeholder: "Name oder Tag suchen", "aria-label": "Suchen", value: f.query, oninput: () => { f.query = search.value; draw(false); } });
 
   const shown = () => find(f).filter((e) => !tidy || e.own), chosen = () => [...picked].flatMap((id) => assets.get(id) ?? []);
@@ -94,12 +98,16 @@ export function openLibrary(o: Browse) {
       const b = h("button", { type: "button", class: "tile", "aria-pressed": String(tidy ? picked.has(e.id) : e.id === o.current), onclick: () => {
         if (!tidy) { d.close(); o.pick(e); return; }
         picked.has(e.id) ? picked.delete(e.id) : picked.add(e.id); b.setAttribute("aria-pressed", String(picked.has(e.id))); bar();
-      } }, o.pic(e), e.name); return b;
+      } }, o.pic(e), e.name, !f.floors && lacking(e.id) && lackMark()); return b;
     }), ...(l.length ? [] : [tidy ? h("p", { class: "hint" }, "Aufräumen lassen sich nur eigene Elemente. In dieser Ablage liegen keine.") : nothing(f)]));
     bar();
   }
   function bar() {
-    foot.hidden = !tidy; if (!tidy) return;
+    foot.hidden = !tidy && f.floors; foot.classList.toggle("plain", !tidy); if (foot.hidden) return;
+    if (!tidy) {
+      const l = shown(), sel = head.querySelector("select")!, label = f.query ? `Suche „${f.query}“` : sel.selectedOptions[0]?.text.replace(/ \(\d+\)$/, "") ?? "Auswahl";
+      foot.replaceChildren(h("button", { type: "button", onclick: o.looks }, `Stil: ${active()?.name ?? "Standard"}`), h("button", { type: "button", disabled: !l.length, onclick: () => o.sheets(l.map((e) => e.id), label) }, "Spritesheets ausgeben")); return;
+    }
     const n = picked.size, act = (t: string, on: () => void, cls = "") => h("button", { type: "button", disabled: !n, class: cls, onclick: on }, t), l = shown(), every = l.length > 0 && l.every((e) => picked.has(e.id));
     const isOwnCat = f.view.startsWith("cat:") && !stdCats(f).includes(f.view.slice(4));
     foot.replaceChildren(h("strong", { role: "status" }, n ? `${n} ausgewählt` : "Tippe an, was Du ordnen willst"),

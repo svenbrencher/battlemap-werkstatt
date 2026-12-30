@@ -2,16 +2,18 @@ import { isFav, toggleFav, used } from "./assets";
 import { Editor, type Settings, type Tool } from "./editor";
 import { openExport } from "./exporting";
 import { openFloorImport } from "./floors";
-import { find, nothing, openLibrary, tagRow, viewPicker, type Entry, type Filter } from "./library";
+import { find, lackMark, nothing, openLibrary, tagRow, viewPicker, type Entry, type Filter } from "./library";
 import { PRESETS } from "./presets";
 import { prop, sprite, type PropDef } from "./props";
 import { LIGHTS, lightKind, missingLights } from "./lights";
 import { drawRoute, isText, lineLength, num, rollName, ROUTES, routeLine, TEXTS, UNIT } from "./region";
 import { PACES, travel, TRIPS, tripOf } from "./travel";
 import type { Crossing } from "./ways";
+import { active, lacking, lookTag } from "./looks";
+import { openLooks, openSheets } from "./lookui";
 import { drawWalls, renderMap, STYLES, WALLS } from "./render";
 import { openImport, openSet } from "./sheet";
-import { thumbnail } from "./start";
+import { savedOf } from "./start";
 import { saveMap } from "./store";
 import { setLive, syncSoon } from "./sync";
 import { allFloors, isOwnFloor, pattern, REGION_TERRAINS, terrain, texture } from "./textures";
@@ -72,13 +74,14 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   async function save() {
     if (!dirty) return; dirty = false; clearTimeout(saveTimer);
     const d = ed.doc;
-    try { await saveMap({ id: d.id, name: d.name, updated: d.updated, doc: d, thumb: thumbnail(d) }); failed = false; }
+    try { await saveMap(savedOf(d)); failed = false; }
     catch { dirty = true; if (!failed) toast("Speichern im Browser klappt nicht. Sichere die Karte über Exportieren als Datei."); failed = true; }
   }
   const hide = () => { if (document.visibilityState === "hidden") void save(); };
   document.addEventListener("visibilitychange", hide);
   setLive({ id: doc.id, save, doc: () => ed.doc, busy: () => ed.busy || document.activeElement === name, load: (d) => { ed.load(d); name.value = d.name; dirty = false; panelView(); } });
   const synced = () => ed.refresh(); addEventListener("sync-data", synced);
+  let tag = lookTag(); const restyled = () => { if (tag !== lookTag()) { tag = lookTag(); dirty = true; clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1200); } changed(); if (set.tool === "layers") panelView(); }; addEventListener("look", restyled);
   dirty = true; saveTimer = window.setTimeout(save, 600);
   void navigator.storage?.persist?.();
 
@@ -222,7 +225,8 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         kids.push(h("div", { class: "field" }, h("span", null, "Maßstab: ein Feld entspricht"), h("div", { class: "scale" }, h("input", { type: "number", min: "0.1", step: "any", inputMode: "decimal", value: String(g.per), "aria-label": "Strecke je Feld", onchange: (e: Event) => { const v = Number((e.target as HTMLInputElement).value); put({ per: v > 0 && v <= 10000 ? v : g.per }); } }), segmented("Einheit", [["km", "km"], ["mi", "Meilen"]], g.unit, (v) => put({ unit: v })))),
           h("label", { class: "check" }, h("input", { type: "checkbox", checked: g.bar, onchange: (e: Event) => put({ bar: (e.target as HTMLInputElement).checked }) }), h("span", null, "Maßstabsleiste einzeichnen")));
       }
-      kids.push(h("div", { class: "field" }, h("span", null, "Kartenstil"), h("div", { class: "styles", role: "group", "aria-label": "Kartenstil" }, STYLES.map((x) => h("button", { type: "button", "aria-pressed": String((ed.doc.style ?? "paint") === x.id), onclick: () => ed.patch({ style: x.id }) }, x.name)))));
+      kids.push(h("div", { class: "field" }, h("span", null, "Stil der Elemente, für alle Karten"), h("button", { type: "button", onclick: () => openLooks({ doc: ed.doc }) }, active()?.name ?? "Standard")));
+      kids.push(h("div", { class: "field" }, h("span", null, "Farbstimmung dieser Karte"), h("div", { class: "styles", role: "group", "aria-label": "Farbstimmung" }, STYLES.map((x) => h("button", { type: "button", "aria-pressed": String((ed.doc.style ?? "paint") === x.id), onclick: () => ed.patch({ style: x.id }) }, x.name)))));
       if (ed.doc.grid.kind !== "none") kids.push(h("label", { class: "check" }, h("input", { type: "checkbox", checked: ed.doc.grid.show, onchange: (e: Event) => ed.patch({ grid: { ...ed.doc.grid, show: (e.target as HTMLInputElement).checked } }) }), h("span", null, "Raster anzeigen")));
     }
     panel.replaceChildren(...(kids.filter(Boolean) as Node[]));
@@ -237,6 +241,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   }
   const changed = () => { if (["library", "ground", "door", "wall"].includes(set.tool)) panelView(); ed.refresh(); drawActions(); };
   const browse = (f: Filter) => openLibrary({ filter: f, current: f.floors ? set.paint : set.stamp, changed, add: f.floors ? importFloor : importProps,
+    sheets: (ids, label) => openSheets({ doc: ed.doc, given: { label, ids } }), looks: () => openLooks({ doc: ed.doc }),
     pic: (e) => (f.floors ? swatch(e.id as TerrainId) : preview(prop(e.id)!)),
     pick: (e) => { if (f.floors) { set.paint = e.id as TerrainId; panelView(); } else choose(e); } });
   const importProps = () => openImport((id) => { lib.view = `set:${id}`; lib.query = lib.tag = ""; if (set.tool === "library") panelView(); });
@@ -258,7 +263,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
 
   /** Antippen wählt das Element zum Stempeln, Ziehen legt es direkt auf die Karte. */
   function propTile(p: PropDef): HTMLElement {
-    const b = h("button", { type: "button", class: "tile prop", "aria-pressed": String(set.stamp === p.id) }, preview(p), p.name);
+    const b = h("button", { type: "button", class: "tile prop", "aria-pressed": String(set.stamp === p.id) }, preview(p), p.name, lacking(p.id) && lackMark());
     let start: { x: number; y: number; id: number } | null = null, ghost: HTMLElement | null = null, dragged = false;
     const end = (drop: boolean) => { ghost?.remove(); ghost = null; ed.dragEnd(drop); start = null; };
     b.addEventListener("pointerdown", (e) => { if (e.button) return; start = { x: e.clientX, y: e.clientY, id: e.pointerId }; dragged = false;
@@ -287,5 +292,5 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
 
   pickTool("library");
   if (import.meta.env.DEV || new URLSearchParams(location.search).has("test")) (window as unknown as { ed: Editor }).ed = ed;
-  return () => { setLive(null); removeEventListener("sync-data", synced); document.removeEventListener("visibilitychange", hide); clearTimeout(saveTimer); ed.destroy(); };
+  return () => { setLive(null); removeEventListener("sync-data", synced); removeEventListener("look", restyled); document.removeEventListener("visibilitychange", hide); clearTimeout(saveTimer); ed.destroy(); };
 }

@@ -1,6 +1,8 @@
 import { bundle } from "./assets";
 import { foundryScene, type TileSpec } from "./foundry";
 import { worldSize } from "./grid";
+import { lacking, lookTag, active } from "./looks";
+import { openSheets } from "./lookui";
 import { MACRO } from "./macro";
 import { prop, sprite } from "./props";
 import { num, UNIT } from "./region";
@@ -22,11 +24,12 @@ if (typeof store.objects === "boolean") store.objects = store.objects ? "tiles" 
 const base64 = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok((r.result as string).split(",")[1]); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 const toBlob = async (c: HTMLCanvasElement, type: string) => { const b = await new Promise<Blob | null>((r) => c.toBlob(r, type, 0.9)); c.width = c.height = 0; if (!b) throw new Error("leer"); return b; };
 
+const lookPart = () => (lookTag() ? `-${lookTag()}` : "");
 /** Ein Bild je Elementart. Zehn gleiche Stühle teilen sich eine Datei. */
 async function buildTiles(doc: MapDoc, ppc: number): Promise<{ files: { name: string; type: string; data: string }[]; specs: TileSpec[] }> {
   const items = doc.items.filter((i) => i.layer === "objects" && prop(i.def)), files: { name: string; type: string; data: string }[] = [], names = new Map<string, string>();
   for (const id of new Set(items.map((i) => i.def))) {
-    const biggest = Math.max(...items.filter((i) => i.def === id).map((i) => i.s)), name = `${slug(prop(id)!.name)}-${slug(id).slice(-6)}${doc.style && doc.style !== "paint" ? `-${doc.style}` : ""}.png`;
+    const biggest = Math.max(...items.filter((i) => i.def === id).map((i) => i.s)), name = `${slug(prop(id)!.name)}-${slug(id).slice(-6)}${doc.style && doc.style !== "paint" ? `-${doc.style}` : ""}${lookPart()}.png`;
     names.set(id, name); files.push({ name, type: "image/png", data: await base64(await toBlob(renderProp(id, ppc * biggest, doc.style), "image/png")) });
   }
   return { files, specs: items.map((i) => { const d = prop(i.def)!, s = sprite(d, ppc); return { src: `@@${names.get(i.def)}`, name: d.name, x: i.x, y: i.y, w: s.w * i.s, h: s.h * i.s, rot: i.rot, flip: i.flip }; }) };
@@ -55,7 +58,7 @@ export function openExport(doc: MapDoc) {
       const leaves = store.doors && doc.doors.some(moves), ppc = Math.min(store.ppc, maxPpc(doc)), cv = renderMap(doc, ppc, { ground: true, grid: store.grid, secret: false, static: true, objects: store.objects === "image", creatures: store.creatures, leaf: !leaves });
       const img = await toBlob(cv, `image/${store.format}`), t = store.objects === "tiles" ? await buildTiles(doc, ppc) : { files: [], specs: [] }, doors = leaves ? await buildDoors(doc, ppc) : [];
       // Der Zeitstempel verhindert, dass Foundry nach einer Änderung das alte Bild aus dem Zwischenspeicher zeigt
-      const name = `karte-${Math.floor(doc.updated / 1000).toString(36)}.${ext()}`, folder = [...store.folder.split("/").map((x) => x.trim()).filter((x) => x && x !== ".."), slug(doc.name)].join("/");
+      const name = `karte-${Math.floor(doc.updated / 1000).toString(36)}${lookPart()}.${ext()}`, folder = [...store.folder.split("/").map((x) => x.trim()).filter((x) => x && x !== ".."), slug(doc.name)].join("/");
       const pack = new Blob([JSON.stringify({ kind: "battlemap-foundry", version: 1, folder, files: [{ name, type: img.type, data: await base64(img) }, ...t.files, ...doors], scene: foundryScene(doc, ppc, `@@${name}`, t.specs, leaves ? (d, len) => `@@${leafName(doc, d, len)}` : undefined) })], { type: "application/json" });
       result = { img, ppc, pack, tiles: t.specs.length, leaves };
     } catch { toast("Das Bild ist zu groß für dieses Gerät. Wähle weniger Pixel pro Feld."); }
@@ -85,6 +88,7 @@ export function openExport(doc: MapDoc) {
       return;
     }
     const off = layersOf(doc).filter((l) => ["routes", "labels"].includes(l.id) && !layerState(doc, l.id).visible).map((l) => l.name);
+    const bare = [...new Set(doc.items.map((i) => i.def))].filter(lacking);
     const go = h("button", { type: "button", class: "main", onclick: () => build(go) }, "Export erzeugen");
     body.append(
       h("div", { class: "field" }, h("span", null, "Pixel pro Feld"), segmented("Pixel pro Feld", [["70", "70"], ["100", "100"], ["140", "140"], ["200", "200"]], String(store.ppc), (v) => { store.ppc = Number(v); change(); }),
@@ -96,9 +100,11 @@ export function openExport(doc: MapDoc) {
       doc.doors.some(moves) ? check("doors", "Türen in Foundry beweglich", "Öffnest Du dort eine Tür, schwingt auch das gezeichnete Türblatt auf.") : "",
       check("creatures", doc.region ? "Reisegruppe und Figuren einzeichnen" : "Kreaturen einzeichnen", "In Foundry nimmst Du dafür besser Tokens."),
       h("label", { class: "field" }, h("span", null, "Bildordner in Foundry"), h("input", { type: "text", value: store.folder, autocapitalize: "off", spellcheck: false, onchange: (e: Event) => { store.folder = (e.target as HTMLInputElement).value; try { localStorage.setItem("export", JSON.stringify(store)); } catch { /* privates Fenster */ } } }), h("small", null, "Relativ zum Datenordner „Data“")),
+      active() ? h("p", { class: "hint" }, `Stil „${active()!.name}“. ${bare.length ? `${bare.length} ${bare.length === 1 ? "Element dieser Karte hat" : "Elemente dieser Karte haben"} darin noch kein Bild und ${bare.length === 1 ? "erscheint" : "erscheinen"} im Standard.` : "Alle Elemente dieser Karte haben ein Bild."}`) : "",
       ...(off.length ? [h("p", { class: "hint" }, `Ausgeblendet und darum nicht im Bild: ${off.join(", ")}.`)] : []),
       ...(doc.doors.some((x) => x.kind === "secret") ? [h("p", { class: "hint" }, "Geheimtüren erscheinen im Bild als normale Wand.")] : []),
-      h("div", { class: "row" }, go, h("button", { type: "button", onclick: () => deliver(new Blob([bundle(doc)], { type: "application/json" }), `${slug(doc.name)}.battlemap.json`) }, "Kartendatei sichern")),
+      h("div", { class: "row" }, go, h("button", { type: "button", onclick: () => deliver(new Blob([bundle(doc)], { type: "application/json" }), `${slug(doc.name)}.battlemap.json`) }, "Kartendatei sichern"),
+        h("button", { type: "button", onclick: () => openSheets({ doc, scope: "map" }) }, "Spritesheets für einen Stil")),
       h("p", { class: "hint" }, "Mit der Kartendatei zeichnest Du auf einem anderen Gerät weiter. Eigene Elemente der Karte sind darin enthalten."));
   }
   draw();

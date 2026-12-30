@@ -166,3 +166,20 @@ dialog.library[open] { display: grid; grid-template-rows: auto auto auto minmax(
 .pair.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .floors li { grid-template-columns: minmax(0, 1fr); align-content: start; } .tiled { width: 100%; border-radius: 6px; } .floors .err { margin: 0; }
 .names input[type=checkbox] { width: 22px; height: 22px; min-height: 0; padding: 0; }
 .tags.wrap { flex-wrap: wrap; overflow: visible; }
+
+/* ---------- Stile ---------- */
+.tile { position: relative; }
+.lack { position: absolute; top: 2px; right: 6px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--brass); color: var(--ink); font: 700 17px/1 "Alegreya Sans", sans-serif; pointer-events: none; }
+.libfoot.plain button { flex: 1 1 auto; }
+.looks { display: grid; gap: 8px; } .looks > div { display: flex; gap: 8px; }
+.looks .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 6px 12px 6px 8px; text-align: left; background: var(--ink); } .looks .pick[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--brass); }
+.looks .pick > span { min-width: 0; } .looks strong, .looks small { display: block; } .looks .pick canvas { width: 54px; height: 54px; flex: none; } .looks .ico { height: auto; background: var(--ink); }
+.bogen { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+.bogen li { display: grid; gap: 8px; align-content: start; } .bogen canvas { width: 100%; height: auto; aspect-ratio: 4/3; border-radius: 6px; } .bogen .row { margin: 0; } .bogen button { flex: 1; padding: 0 10px; }
+.pairs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); }
+@media (min-width: 720px) { .pairs { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); } }
+.pairs button { width: 100%; height: 100%; display: grid; gap: 4px; padding: 8px; text-align: left; background: var(--ink); align-content: start; } .pairs button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--brass); }
+.pairs .both { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .pairs canvas, .pics canvas { width: 100%; aspect-ratio: 1; height: auto; border-radius: 5px; background: #9fae9d; }
+.pairs button[aria-pressed=false] .both canvas + canvas, .pairs button[aria-pressed=false] strong { opacity: .3; } .pairs small { color: var(--brass); } .pairs button:disabled { opacity: .6; }
+.pics { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); } .pics button { background: none; padding: 4px; display: grid; gap: 3px; font-size: 14px; line-height: 1.1; align-content: start; } .pics [aria-pressed=true] { background: var(--raise); box-shadow: inset 0 0 0 2px var(--brass); }
+.refpic { width: 160px; max-width: 100%; border-radius: 6px; display: block; }

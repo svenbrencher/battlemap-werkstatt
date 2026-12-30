@@ -7,7 +7,7 @@ import { uid, type MapDoc } from "./types";
  */
 export interface Config { token: string; owner: string; repo: string; branch: string }
 export type Listing = Map<string, string>;
-const BIN = "papierkorb/", FILE = /^(karten|elemente)\/[A-Za-z0-9_-]{1,64}\.json$/;
+const BIN = "papierkorb/", FILE = /^(karten|elemente|stile)\/[A-Za-z0-9_-]{1,64}\.json$/;
 
 /** auth: Der Schlüssel muss erneuert werden. offline: kein Netz, kein Grund zur Sorge. */
 export class SyncError extends Error { constructor(m: string, public kind: "auth" | "offline" | "race" | "empty" | "missing" | "other" = "other") { super(m); } }
@@ -45,9 +45,9 @@ export async function connect(token: string, input: string): Promise<Config> {
 interface Entry { path: string; mode: "100644"; type: "blob"; content?: string; sha?: string | null }
 const NOTE = `# Daten der Battlemap-Werkstatt
 
-Hier gleichen Deine Geräte Karten und eigene Elemente ab. Ändere die Dateien nicht von Hand.
+Hier gleichen Deine Geräte Karten, eigene Elemente und Stile ab. Ändere die Dateien nicht von Hand.
 
-Gelöschte Karten und Elemente liegen im Ordner \`papierkorb\`. Jede Datei aus \`papierkorb/karten\` lässt sich herunterladen und in der Werkstatt über „Datei öffnen“ zurückholen.
+Gelöschtes liegt im Ordner \`papierkorb\`. Jede Datei aus \`papierkorb/karten\` lässt sich herunterladen und in der Werkstatt über „Datei öffnen“ zurückholen.
 `;
 
 class Repo {

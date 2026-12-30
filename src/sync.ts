@@ -1,7 +1,8 @@
 import { dropAsset, parseAssets, saveAssets } from "./assets";
 import { connect, syncOnce, SyncError, type Config, type Local, type Memory } from "./github";
-import { thumbnail } from "./start";
-import { deleteMap, getAsset, getMap, GONE, goneList, listAssets, listMaps, parseMap, saveMap } from "./store";
+import { dropLooks, parseLook, refreshLooks, saveLooks } from "./looks";
+import { savedOf } from "./start";
+import { deleteMap, getAsset, getLook, getMap, GONE, goneList, listAssets, listLooks, listMaps, parseMap, saveMap } from "./store";
 import type { MapDoc } from "./types";
 import { dialog, h, toast } from "./ui";
 
@@ -28,6 +29,7 @@ const idOf = (path: string) => path.split("/")[1].slice(0, -5);
 function check(path: string, text: string): string | null {
   try {
     if (path.startsWith("karten/")) { const d = parseMap(text); return d.id === idOf(path) ? JSON.stringify(d) : null; }
+    if (path.startsWith("stile/")) { const l = parseLook(JSON.parse(text)); return l?.id === idOf(path) ? JSON.stringify(l) : null; }
     const a = parseAssets([JSON.parse(text)])[0]; return a?.id === idOf(path) ? JSON.stringify(a) : null;
   } catch { return null; }
 }
@@ -37,7 +39,7 @@ function device(): { dev: Local; skipped: () => number } {
   let seen = new Map<string, string>(), shown: MapDoc | null = null, skipped = 0;
   const open = (path: string) => !!live && path === `karten/${live.id}.json`;
   const now = async (path: string) => {
-    const x = path.startsWith("karten/") ? (await getMap(idOf(path)))?.doc : await getAsset(idOf(path));
+    const x = path.startsWith("karten/") ? (await getMap(idOf(path)))?.doc : path.startsWith("stile/") ? await getLook(idOf(path)) : await getAsset(idOf(path));
     return x && (check(path, JSON.stringify(x)) ?? undefined);
   };
   const free = async (path: string) => !(open(path) && (live!.doc() !== shown || live!.busy())) && (await now(path)) === seen.get(path);
@@ -50,25 +52,29 @@ function device(): { dev: Local; skipped: () => number } {
         const add = (path: string, x: unknown) => { const t = check(path, JSON.stringify(x)); if (t === null) skipped++; else seen.set(path, t); };
         for (const m of await listMaps()) add(`karten/${m.id}.json`, m.doc);
         for (const a of await listAssets()) add(`elemente/${a.id}.json`, a);
+        for (const l of await listLooks()) add(`stile/${l.id}.json`, l);
         return new Map(seen);
       },
       async write(path, text) {
         if (!(await free(path))) return false;
         if (path.startsWith("elemente/")) { await saveAssets(parseAssets([JSON.parse(text)])); return true; }
+        if (path.startsWith("stile/")) { await saveLooks([parseLook(JSON.parse(text))!], true); looked = true; return true; }
         const d = parseMap(text), o = open(path);
-        await saveMap({ id: d.id, name: d.name, updated: d.updated, doc: d, thumb: thumbnail(d) });
+        await saveMap(savedOf(d));
         if (o && open(path)) { live!.load(d); toast("Neuere Fassung von einem anderen Gerät geladen."); }
         return true;
       },
       async drop(path) {
         if (open(path) || !(await free(path))) return false;
-        if (path.startsWith("karten/")) await deleteMap(idOf(path), true); else await dropAsset(idOf(path));
+        if (path.startsWith("karten/")) await deleteMap(idOf(path), true); else if (path.startsWith("stile/")) { await dropLooks([idOf(path)], true); looked = true; } else await dropAsset(idOf(path));
         return true;
       },
     },
   };
 }
 
+/** Es kamen Stilbilder an, die noch nicht gezeichnet sind. */
+let looked = false;
 let running: Promise<void> | null = null, again = false, timer = 0;
 export function syncNow(): Promise<void> {
   clearTimeout(timer); timer = 0;
@@ -95,6 +101,7 @@ async function run() {
     };
     try {
       const r = await syncOnce(cfg, dev, mem); keep();
+      if (looked) { looked = false; await refreshLooks(); }
       if (r.changed) dispatchEvent(new Event("sync-data"));
       if (r.copies.length) toast(`Auf zwei Geräten geändert. Die andere Fassung liegt als Kopie bereit: ${r.copies.join(", ")}`);
       if (r.again) syncSoon();
@@ -133,11 +140,11 @@ function openSync() {
   const draw = () => {
     const cfg = get<Config | null>(CONF, null);
     if (cfg && !renew) {
-      const n = Object.keys(get<Record<string, string>>(BASE, {})), maps = n.filter((x) => x.startsWith("karten/")).length;
+      const n = Object.keys(get<Record<string, string>>(BASE, {})), maps = n.filter((x) => x.startsWith("karten/")).length, own = n.filter((x) => x.startsWith("elemente/")).length, pics = n.filter((x) => x.startsWith("stile/") && x.includes("_")).length;
       body.replaceChildren(
         h("p", { role: "status" }, h("strong", null, label()), state.kind === "error" ? h("br", null) : null, state.kind === "error" ? state.text : null),
-        h("p", null, `${maps} ${maps === 1 ? "Karte" : "Karten"} und ${n.length - maps} ${n.length - maps === 1 ? "eigenes Element" : "eigene Elemente"} liegen in `, link(`https://github.com/${cfg.owner}/${cfg.repo}`, `${cfg.owner}/${cfg.repo}`), "."),
-        h("p", { class: "hint" }, "Der Abgleich läuft beim Öffnen, beim Zeichnen und beim Verlassen der App. Favoriten bleiben auf dem Gerät."),
+        h("p", null, `${maps} ${maps === 1 ? "Karte" : "Karten"}, ${own} ${own === 1 ? "eigenes Element" : "eigene Elemente"} und ${pics} ${pics === 1 ? "Stilbild" : "Stilbilder"} liegen in `, link(`https://github.com/${cfg.owner}/${cfg.repo}`, `${cfg.owner}/${cfg.repo}`), "."),
+        h("p", { class: "hint" }, "Der Abgleich läuft beim Öffnen, beim Zeichnen und beim Verlassen der App. Favoriten und der gewählte Stil bleiben auf dem Gerät."),
         h("div", { class: "row" }, h("button", { type: "button", class: "main", disabled: state.kind === "busy", onclick: () => void syncNow() }, "Jetzt abgleichen"),
           h("button", { type: "button", onclick: () => { renew = true; draw(); } }, "Schlüssel erneuern"),
           h("button", { type: "button", onclick: () => { for (const k of [CONF, BASE, GONE]) localStorage.removeItem(k); clearTimeout(timer); show("off"); toast("Getrennt. Karten und Elemente bleiben auf diesem Gerät und im Repo."); } }, "Gerät trennen")));

@@ -212,3 +212,60 @@ export function extract(cut: Pixels, seg: Segments, p: Part): Pixels {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (own(x + x0, y + y0)) { const s = ((y + y0) * cut.w + x + x0) * 4, t = (y * w + x) * 4; for (let k = 0; k < 4; k++) data[t + k] = cut.data[s + k]; }
   return { w, h, data };
 }
+
+/* ---------- Bögen mit festem Raster ---------- */
+export interface Cell { px: Pixels; x0: number; y0: number; x1: number; y1: number }
+/** Sammelt je Rasterzelle alles, was dort liegt. Ein Lagerfeuer aus drei losen Teilen bleibt so ein Element; Krümel fallen weg. */
+export function cells(cut: Pixels, seg: Segments, cols: number, rows: number): (Cell | null)[] {
+  const list: Part[][] = Array.from({ length: cols * rows }, () => []);
+  for (const p of seg.parts) list[Math.min(rows - 1, Math.floor(((p.y0 + p.y1) / 2 / cut.h) * rows)) * cols + Math.min(cols - 1, Math.floor(((p.x0 + p.x1) / 2 / cut.w) * cols))].push(p);
+  return list.map((parts) => {
+    if (!parts.length) return null;
+    const most = Math.max(...parts.map((p) => p.area)), ids = new Set(parts.filter((p) => p.area > most * 0.012).map((p) => p.id)), use = parts.filter((p) => ids.has(p.id)), pad = seg.f;
+    const X0 = Math.max(0, Math.min(...use.map((p) => p.x0)) - pad), Y0 = Math.max(0, Math.min(...use.map((p) => p.y0)) - pad), X1 = Math.min(cut.w, Math.max(...use.map((p) => p.x1)) + pad), Y1 = Math.min(cut.h, Math.max(...use.map((p) => p.y1)) + pad);
+    let x0 = X1, y0 = Y1, x1 = X0, y1 = Y0;
+    const own = (x: number, y: number) => ids.has(seg.labels[Math.floor(y / seg.f) * seg.lw + Math.floor(x / seg.f)]);
+    for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) if (cut.data[(y * cut.w + x) * 4 + 3] > 90 && own(x, y)) { if (x < x0) x0 = x; if (x >= x1) x1 = x + 1; if (y < y0) y0 = y; if (y >= y1) y1 = y + 1; }
+    if (x1 <= x0) return null;
+    const w = x1 - x0, h = y1 - y0, data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (own(x + x0, y + y0)) { const s = ((y + y0) * cut.w + x + x0) * 4, t = (y * w + x) * 4; for (let k = 0; k < 4; k++) data[t + k] = cut.data[s + k]; }
+    return { px: { w, h, data }, x0, y0, x1, y1 };
+  });
+}
+/**
+ * Entfernt den farbigen Saum an der Kontur. Maßstab ist das Innere des Elements: Der Rand darf nicht stärker zur
+ * Grundfarbe neigen als das Element selbst. So verlieren Bäume ihren rosa Rand, violette Kristalle bleiben violett.
+ */
+export function cleanRim({ w, h, data }: Pixels, bg: Backdrop) {
+  if (bg.mode !== "chroma") return;
+  const kb = cb(...bg.color), kr = cr(...bg.color), K = Math.hypot(kb, kr), ub = kb / K, ur = kr / K, r = Math.max(3, Math.round(Math.max(w, h) * 0.014));
+  // Einen Pixel breiter rechnen, denn auch der Bildrand ist Kontur
+  const W = w + 2, H = h + 2, out = new Uint8Array(W * H).fill(1); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[(y + 1) * W + x + 1] = data[(y * w + x) * 4 + 3] < 128 ? 1 : 0;
+  const rim = grow(out, W, H, r), lean = (i: number) => cb(data[i], data[i + 1], data[i + 2]) * ub + cr(data[i], data[i + 1], data[i + 2]) * ur, inner: number[] = [], all: number[] = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (data[i + 3] < 200) continue; const v = lean(i); all.push(v); if (!rim[(y + 1) * W + x + 1]) inner.push(v); }
+  if (!all.length) return;
+  const src = inner.length > all.length * 0.12 ? inner : all, limit = src.sort((a, b) => a - b)[Math.floor((src.length - 1) * (src === inner ? 0.9 : 0.5))] + 3;
+  // Farbige Fransen von außen her abschälen: Bildmodelle lassen in Buchten der Kontur gern Reste des Grundes stehen
+  let front: number[] = []; for (let p = 0; p < out.length; p++) if (out[p]) front.push(p);
+  for (let deep = 0; deep < r * 3 && front.length; deep++) {
+    const next: number[] = [];
+    for (const p of front) {
+      const X = p % W, Y = (p - X) / W;
+      for (const [x, y] of [[X - 1, Y], [X + 1, Y], [X, Y - 1], [X, Y + 1]]) {
+        if (x < 1 || y < 1 || x > w || y > h || out[y * W + x]) continue; const i = ((y - 1) * w + x - 1) * 4;
+        if (lean(i) > limit + 12) { data[i + 3] = 0; out[y * W + x] = 1; next.push(y * W + x); }
+      }
+    }
+    front = next;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4; if (!data[i + 3] || !rim[(y + 1) * W + x + 1]) continue;
+    const over = lean(i) - limit; if (over <= 0) continue; const b = -over * ub, c = -over * ur;
+    data[i] += 1.402 * c; data[i + 1] += -0.3441 * b - 0.7141 * c; data[i + 2] += 1.772 * b;
+  }
+}
+/** Schneidet weg, was deutlich über den Umriss der Vorlage hinausragt, etwa lose Striche und Farbkrümel. Beide Bilder sind gleich groß. */
+export function clip(px: Pixels, form: Pixels, reach: number) {
+  const m = new Uint8Array(px.w * px.h); for (let p = 0; p < m.length; p++) m[p] = form.data[p * 4 + 3] > 90 ? 1 : 0;
+  const g = grow(m, px.w, px.h, Math.max(1, Math.round(reach))); for (let p = 0; p < m.length; p++) if (!g[p]) px.data[p * 4 + 3] = 0;
+}

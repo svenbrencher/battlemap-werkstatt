@@ -66,6 +66,18 @@ Das Auswahlfeld links wechselt zwischen Überblick, vorgegebenen Ablagen, eigene
 
 *Boden → Importieren* nimmt eine oder mehrere nahtlose Kacheln als PNG, JPG, WebP oder SVG. Du legst fest, wie viele Felder eine Kachel breit ist. Passen die Ränder vermutlich nicht zusammen, warnt der Dialog. Eigene Böden gibt es nur auf Battlemaps.
 
+## Stile
+
+Ein Stil gibt allen Elementen einen anderen Look, etwa als 3D-Rendering oder Buntstiftskizze. Er gilt für die ganze App: Startbildschirm (*Stil*), *Ebenen* oder Bibliothek öffnen denselben Schalter. Fehlt einem Element das Bild im gewählten Stil, erscheint es im Standard und trägt in der Bibliothek ein Ausrufezeichen. Die Ablage *Ohne Bild in „…“* sammelt diese Elemente.
+
+1. *Spritesheets ausgeben* baut Bögen aus der Karte, einer Ablage, der ganzen Bibliothek oder nur aus fehlenden Elementen. Zu jedem Bogen gehört ein fertiger Prompt.
+2. Wandle den Bogen in Nano Banana um, Seitenverhältnis 4:3.
+3. *Ergebnis einlesen* erkennt, zu welchem Bogen das Bild gehört, stellt die Elemente frei und passt ihre Größe an. Im Vergleich mit der Vorlage verwirfst Du, was nicht passt.
+
+Der Stil-Prompt beschreibt nur Material, Farbe und Zeichenweise. Ein Referenzbild hilft, spätere Bögen im selben Look zu halten. Stile und Bilder gehen mit durch den Geräte-Sync, die Auswahl des Stils bleibt je Gerät. Böden, Wände, Türen sowie die Wälder und Berge der Regionalkarten haben noch keine Stile. Kartendateien enthalten keine Stilbilder.
+
+Die *Farbstimmung* unter *Ebenen* (Pergament, Mondnacht, Düster) färbt dagegen eine einzelne Karte ein.
+
 ## Karte nach Foundry bringen
 
 „Export erzeugen“ liefert ein Foundry-Paket: eine Datei mit Kartenbild, einem Bild je Möbelart, Wänden, Türen, Lichtern und Dunkelheit. Das Makro aus dem Exportfenster richtest Du einmal in Foundry ein. Es lädt die Bilder hoch und legt die Szene an.

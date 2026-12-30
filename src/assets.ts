@@ -1,4 +1,5 @@
 import { CATEGORIES, dropOwn, REGION_CATEGORIES, setOwn, type Category } from "./props";
+import { forgetElement } from "./looks";
 import { dropFloor, FLOOR_CATEGORIES, isOwnFloor, setFloor } from "./textures";
 import { deleteAsset, listAssets, putAssets } from "./store";
 import type { Item, MapDoc } from "./types";
@@ -45,9 +46,9 @@ const ready = async (list: Asset[]) => { const r = await Promise.allSettled(list
 export async function loadAssets() { await ready((await listAssets()).sort((a, b) => a.created - b.created)); }
 /** Erst dauerhaft speichern, dann anzeigen: Sonst wären Elemente nach dem Neuladen verschwunden. */
 export async function saveAssets(list: Asset[]) { await putAssets(list); return ready(list); }
-export async function removeAsset(id: string) { await deleteAsset(id); assets.delete(id); dropOwn(id); dropFloor(id); }
+export async function removeAsset(id: string) { await deleteAsset(id); assets.delete(id); dropOwn(id); dropFloor(id); await forgetElement(id); }
 /** Wie removeAsset, aber weil es auf einem anderen Gerät gelöscht wurde. */
-export async function dropAsset(id: string) { await deleteAsset(id, true); assets.delete(id); dropOwn(id); dropFloor(id); }
+export async function dropAsset(id: string) { await deleteAsset(id, true); assets.delete(id); dropOwn(id); dropFloor(id); await forgetElement(id, true); }
 
 export function sets(floors = false): { id: string; name: string; list: Asset[] }[] {
   const m = new Map<string, { id: string; name: string; list: Asset[] }>();

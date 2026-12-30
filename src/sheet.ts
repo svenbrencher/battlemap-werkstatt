@@ -28,13 +28,13 @@ export function guess(name: string): { cat: Category; size: number } {
   const k = KEYS.find(([r]) => r.test(n)); return k ? { cat: k[1], size: k[2] } : { cat: "Gegenstände", size: 1 };
 }
 
-const toCanvas = (p: Pixels) => { const c = h("canvas", { width: p.w, height: p.h }); c.getContext("2d")!.putImageData(new ImageData(p.data as Uint8ClampedArray<ArrayBuffer>, p.w, p.h), 0, 0); return c; };
+export const toCanvas = (p: Pixels) => { const c = h("canvas", { width: p.w, height: p.h }); c.getContext("2d")!.putImageData(new ImageData(p.data as Uint8ClampedArray<ArrayBuffer>, p.w, p.h), 0, 0); return c; };
 function encode(p: Pixels): string {
   const c = toCanvas(p), k = Math.min(1, MAX_SPRITE / Math.max(p.w, p.h)); if (k === 1) return c.toDataURL("image/png");
   const s = h("canvas", { width: Math.max(1, Math.round(p.w * k)), height: Math.max(1, Math.round(p.h * k)) }), x = s.getContext("2d")!; x.imageSmoothingQuality = "high"; x.drawImage(c, 0, 0, s.width, s.height); return s.toDataURL("image/png");
 }
 
-async function readImage(file: Blob): Promise<Pixels> {
+export async function readImage(file: Blob): Promise<Pixels> {
   const url = URL.createObjectURL(file), img = new Image();
   try {
     img.src = url; await img.decode();
