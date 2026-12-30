@@ -6,14 +6,16 @@ import { find, nothing, openLibrary, tagRow, viewPicker, type Entry, type Filter
 import { PRESETS } from "./presets";
 import { prop, sprite, type PropDef } from "./props";
 import { LIGHTS, lightKind, missingLights } from "./lights";
-import { drawRoute, isText, lineLength, num, PACES, rollName, ROUTES, routeLine, TEXTS, travel, UNIT } from "./region";
+import { drawRoute, isText, lineLength, num, rollName, ROUTES, routeLine, TEXTS, UNIT } from "./region";
+import { PACES, travel, TRIPS, tripOf } from "./travel";
+import type { Crossing } from "./ways";
 import { drawWalls, renderMap, STYLES, WALLS } from "./render";
 import { openImport, openSet } from "./sheet";
 import { thumbnail } from "./start";
 import { saveMap } from "./store";
 import { setLive, syncSoon } from "./sync";
 import { allFloors, isOwnFloor, pattern, REGION_TERRAINS, terrain, texture } from "./textures";
-import { layersOf, layerState, softOf, type Door, type DoorKind, type Item, type Light, type LightKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
+import { layersOf, layerState, softOf, type CrossKind, type Door, type DoorKind, type Item, type Light, type LightKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { h, icon, segmented, toast } from "./ui";
 
 const TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Boden"], ["wall", "Wand & Tür"], ["library", "Elemente"], ["light", "Licht"], ["layers", "Ebenen"]];
@@ -41,7 +43,7 @@ function waySample(kind: RouteKind) {
 
 export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const pre = PRESETS.find((p) => p.id === doc.preset) ?? PRESETS[0];
-  const set: Settings = { tool: "select", multi: false, glow: true, paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, route: "river", river: 2, text: "t-land", name: "", wallLow: false, light: "torch", lightView: true, door: "door", stamp: null, snap: doc.grid.kind !== "none" };
+  const set: Settings = { tool: "select", multi: false, glow: true, paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, route: "river", river: 2, trip: { id: "foot", hours: {}, tireless: false }, text: "t-land", name: "", wallLow: false, light: "torch", lightView: true, door: "door", stamp: null, snap: doc.grid.kind !== "none" };
   const region = !!doc.region; if (region) { set.snap = false; set.brush = 3; }
   const lib: Filter = { floors: false, region, view: `cat:${pre.cat}`, query: "", tag: "" }, floor: Filter = { floors: true, region, view: "alle", query: "", tag: "" };
   let saveTimer = 0, dirty = false, stacking = false, lastWall: "wall" | "door" = "wall";
@@ -122,6 +124,8 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       kids.push(pickOf("Wegart", ROUTES.map((x) => [x.id, x.name]), r.kind, (k) => ed.updateRoute(r.id, { kind: k, w: k === "river" ? r.w ?? 2 : undefined })));
       if (r.kind === "river") kids.push(segmented("Stärke", RIVERS, String(r.w ?? 2), (v) => { set.river = Number(v); ed.updateRoute(r.id, { w: Number(v) }); }), b("flip", "Fließrichtung umkehren", () => ed.updateRoute(r.id, { pts: r.pts.slice().reverse() })));
       if (g) kids.push(h("strong", null, `${num(n * g.per)} ${UNIT[g.unit]}`));
+    } else if (s.type === "cross") {
+      const x = o as Crossing; kids.push(segmented<CrossKind>("Flussübergang", [["bridge", "Brücke"], ["ford", "Furt"], ["none", "Ohne"]], x.kind, (k) => ed.setCrossing(x, k)));
     } else if (s.type === "door") {
       const d = o as Door;
       kids.push(pickOf("Türart", DOORS, d.kind, (k) => ed.updateDoor(d.id, { kind: k })));
@@ -135,7 +139,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       const w = o as Wall;
       kids.push(pickOf("Wandart", WALLS.map((x) => [x.id, x.name]), w.style, (k: WallStyle) => ed.updateWall(w.id, { style: k, low: !!WALLS.find((x) => x.id === k)!.low })), segmented("Höhe", HEIGHTS, w.low ? "low" : "full", (v) => ed.updateWall(w.id, { low: v === "low" })));
     }
-    kids.push(b("trash", "Löschen", () => ed.remove()));
+    if (s.type !== "cross") kids.push(b("trash", "Löschen", () => ed.remove()));
     const top: Node[] = [];
     // Nur auf einer Ebene gestapelt wird sichtbar getauscht, darum die Schritte direkt nebeneinander
     if (stacking && (s.type === "item" || s.type === "items")) top.push(h("div", { class: "stacking", role: "group", "aria-label": "Reihenfolge" }, ([["bottom", "Ganz nach hinten", "back", "Hinten"], ["down", "Eine Stufe nach hinten", "down", "Zurück"], ["up", "Eine Stufe nach vorn", "up", "Vor"], ["top", "Ganz nach vorn", "front", "Vorn"]] as const).map(([i, t, k, s]) => { const q = b(i, t, () => ed.order(k)); q.append(s); return q; })));
@@ -186,7 +190,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     if (set.tool === "route") {
       if (set.route === "river") kids.push(h("div", { class: "opts" }, segmented("Stärke", RIVERS, String(set.river), (v) => { set.river = Number(v); repaint(); })));
       kids.push(h("div", { class: "tiles fit" }, ...ROUTES.map((r) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.route === r.id), onclick: () => { set.route = r.id; repaint(); } }, waySample(r.id), r.name))),
-        h("p", { class: "hint" }, set.route === "river" ? "Zeichne von der Quelle zur Mündung. Der Fluss wird dabei breiter." : "Zeichne den Verlauf. In der Nähe eines Ortes rastet das Ende dort ein."));
+        h("p", { class: "hint" }, set.route === "river" ? "Zeichne von der Quelle zur Mündung. Der Fluss wird dabei breiter." : ["road", "trail"].includes(set.route) ? `Enden rasten an Orten, Straßen und Pfaden ein. Über einen Fluss führt eine ${set.route === "road" ? "Brücke" : "Furt"}. Tippe sie an, um das zu ändern.` : "Zeichne den Verlauf. In der Nähe eines Ortes rastet das Ende dort ein."));
     }
     if (set.tool === "names") {
       const field = h("input", { type: "text", value: set.name, maxLength: 40, placeholder: `z. B. ${TEXTS[set.text].hint}`, "aria-label": "Name", enterKeyHint: "done", oninput: () => { set.name = field.value; }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") field.blur(); } });
@@ -195,9 +199,12 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         h("p", { class: "hint" }, "Schreib oder würfle einen Namen und tippe dann auf die Karte. Orte beschriftest Du direkt am Ortssymbol."));
     }
     if (set.tool === "measure") {
-      const n = lineLength(ed.track), g = ed.doc.region!;
-      kids.push(n ? h("dl", { class: "trip" }, h("div", null, h("dt", null, "Strecke"), h("dd", null, `${num(n * g.per)} ${UNIT[g.unit]}`)), PACES.map(([t, m]) => h("div", null, h("dt", null, t), h("dd", null, travel(n, g, m))))) : h("p", { class: "hint" }, "Zeichne einen Reiseweg auf die Karte."),
-        h("p", { class: "hint" }, "Reisezeit zu Fuß nach den D&D-Regeln, acht Stunden am Tag. Schwieriges Gelände ist nicht eingerechnet."));
+      const n = lineLength(ed.track), g = ed.doc.region!, { trip, mph, hours } = tripOf(set.trip), go = () => { repaint(); ed.draw(); };
+      kids.push(h("div", { class: "tags wrap", role: "group", "aria-label": "Reiseart" }, TRIPS.map((t) => h("button", { type: "button", "aria-pressed": String(t.id === trip.id), onclick: () => { set.trip.id = t.id; go(); } }, t.name))),
+        n ? h("dl", { class: "trip" }, h("div", null, h("dt", null, "Strecke"), h("dd", null, `${num(n * g.per)} ${UNIT[g.unit]}`)), PACES.map((t, i) => h("div", null, h("dt", null, t), h("dd", null, travel(n, g, mph[i], hours))))) : h("p", { class: "hint" }, "Zeichne einen Reiseweg auf die Karte."),
+        !!trip.shifts && h("div", { class: "opts" }, segmented("Fahrzeit am Tag", trip.shifts.map((x) => [String(x), `${x} Std. am Tag`] as [string, string]), String(hours), (v) => { set.trip.hours[trip.id] = Number(v); go(); })),
+        !!trip.tireless && h("label", { class: "check" }, h("input", { type: "checkbox", checked: set.trip.tireless, onchange: (e: Event) => { set.trip.tireless = (e.target as HTMLInputElement).checked; go(); } }), h("span", null, "Reitpferd, das nicht ermüdet (Magie)")),
+        h("p", { class: "hint" }, `${trip.note} Schwieriges Gelände ist nicht eingerechnet.`));
     }
     if (set.tool === "library") {
       kids.push(bar(lib, "Elemente suchen"), tagRow(lib, repaint) ?? false, lib.view === "cat:Lampen" && glowBox(), tiles(...found()));

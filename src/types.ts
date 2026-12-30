@@ -49,7 +49,13 @@ export interface Grid { kind: GridKind; cols: number; rows: number; show: boolea
 export const ROUTE_KINDS = ["river", "road", "trail", "border", "sail"] as const;
 export type RouteKind = (typeof ROUTE_KINDS)[number];
 /** Flüsse laufen von der Quelle zur Mündung. w: Stärke 1 bis 4, nur bei Flüssen. */
-export interface Route { id: string; kind: RouteKind; pts: Pt[]; w?: number }
+export interface Route {
+  id: string; kind: RouteKind; pts: Pt[]; w?: number;
+  /** Umgestellte Flussübergänge dieser Straße, je Fluss und Querung. Fehlt einer: Straßen haben Brücken, Pfade Furten. */
+  over?: Record<string, CrossKind>;
+}
+export const CROSS_KINDS = ["bridge", "ford", "none"] as const;
+export type CrossKind = (typeof CROSS_KINDS)[number];
 /** Kennzeichnet Regionalkarten. per: Strecke je Feld. */
 export interface Region { per: number; unit: "km" | "mi"; bar: boolean }
 

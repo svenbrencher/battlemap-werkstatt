@@ -1,7 +1,7 @@
 import type { Asset } from "./assets";
 import { isOwn, PROPS } from "./props";
 import { isTerrain } from "./textures";
-import { LIGHT_KINDS, ROUTE_KINDS, WALL_STYLES, type MapDoc } from "./types";
+import { LIGHT_KINDS, CROSS_KINDS, ROUTE_KINDS, WALL_STYLES, type MapDoc } from "./types";
 
 export interface Saved { id: string; name: string; updated: number; doc: MapDoc; thumb: string }
 
@@ -63,6 +63,7 @@ export function parseMap(text: string): MapDoc {
   d.dark = num(d.dark) ? Math.max(0, Math.min(1, d.dark!)) : 0;
   const g = d.region; if (g && !(num(g.per) && g.per > 0 && ["km", "mi"].includes(g.unit))) d.region = { per: 10, unit: "km", bar: true };
   if (d.routes) d.routes = (Array.isArray(d.routes) ? d.routes : []).filter((r) => r && typeof r.id === "string" && ROUTE_KINDS.includes(r.kind) && pts(r.pts) && r.pts.length > 1);
+  for (const r of d.routes ?? []) if (r.over !== undefined) { const o = Object.entries(r.over && typeof r.over === "object" ? r.over : {}).filter(([, k]) => CROSS_KINDS.includes(k)); if (o.length) r.over = Object.fromEntries(o); else delete r.over; }
   if (d.style && !["paint", "parchment", "moon", "grim"].includes(d.style)) delete d.style;
   d.items = d.items.filter((i) => defs.has(i.def) || isOwn(i.def));
   if (d.soft !== undefined && ![0, 1, 2].includes(d.soft)) delete d.soft;

@@ -34,10 +34,10 @@ Karten liegen im Browser des jeweiligen Geräts. Andere Geräte bekommen sie üb
 Die Vorlagen Küstenreich, Binnenreich und Nordland legen Karten mit eigenen Werkzeugen an:
 
 - **Gelände:** Beim Malen entstehen Küstenlinien, Bäume, Hügel und Berge von selbst. Sie weichen Wegen, Orten und Schrift aus.
-- **Wege:** Flüsse, Straßen, Pfade, Grenzen und Seewege. Flüsse zeichnest Du von der Quelle zur Mündung. An Orten rasten die Enden ein.
+- **Wege:** Flüsse, Straßen, Pfade, Grenzen und Seewege. Flüsse zeichnest Du von der Quelle zur Mündung. An Orten rasten die Enden ein, Straßen und Pfade auch aneinander. Wo sie sich treffen, entsteht eine Kreuzung. Über einen Fluss führt eine Straße als Brücke, ein Pfad als Furt. Tippe den Übergang an, um das zu ändern.
 - **Orte:** Symbole von Dorf bis Steinkreis. Den Namen trägst Du in der Leiste am ausgewählten Ort ein.
 - **Namen:** freie Schrift für Titel, Reiche, Landschaften und Gewässer, auf Wunsch gewürfelt.
-- **Messen:** Strecke und Reisezeit zu Fuß. Den Maßstab stellst Du unter Ebenen ein.
+- **Messen:** Strecke und Reisezeit zu Fuß, mit Reittier, Kutsche, Segelschiff, Ruderboot, Luftschiff oder Greif. Die Werte folgen der Tabelle „5e Travel Speeds“. Den Maßstab stellst Du unter Ebenen ein.
 
 Beschriftungen und Straßen haben eigene Ebenen. Was ausgeblendet ist, fehlt auch im Export: So entsteht eine Karte ohne Namen für die Spielenden.
 
@@ -98,6 +98,8 @@ npm run build
 | `src/github.ts` | Abgleich mit dem Repo: Vergleich, Konflikte, GitHub-Aufrufe |
 | `src/sync.ts` | Geräte-Sync im Browser: Speicher, Auslöser, Dialog |
 | `src/region.ts`, `src/regionprops.ts` | Regionalkarten: Gelände, Wege, Schrift, Maßstab, Symbole |
+| `src/ways.ts` | Kreuzungen, Brücken und Furten |
+| `src/travel.ts` | Reisearten und Reisezeiten |
 | `src/rooms.ts` | findet den Raum um einen Punkt |
 | `src/lights.ts` | Lichtarten, Vorschau der Beleuchtung |
 | `src/foundry.ts`, `src/exporting.ts` | Szenendaten und Foundry-Paket |

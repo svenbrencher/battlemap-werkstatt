@@ -2,7 +2,8 @@ import { cellPoly, gridPath, worldSize } from "./grid";
 import { noise } from "./noise";
 import { grab, release } from "./pool";
 import { prop, sprite } from "./props";
-import { drawRoute, drawScaleBar, drawText, isText, itemSize, REACH, regionPath, renderRegion, routeBox } from "./region";
+import { drawWays } from "./ways";
+import { drawScaleBar, drawText, isText, itemSize, REACH, regionPath, renderRegion } from "./region";
 import { area } from "./rooms";
 import { blendInto, SOFT } from "./blend";
 import { allFloors, pattern, terrain, type Terrain } from "./textures";
@@ -373,7 +374,7 @@ export function drawScene(c: C, doc: MapDoc, o: SceneOptions, view: Box, ppc: nu
   const names = layerState(doc, "labels").visible;
   if (layerState(doc, "routes").visible) {
     // Straßen über Pfaden, Grenzen zuoberst. Flüsse gehören zum Gelände.
-    for (const k of ["sail", "trail", "road", "border"]) for (const r of doc.routes ?? []) if (r.kind === k && hits(routeBox(r), view)) drawRoute(c, r);
+    if (doc.routes?.length) drawWays(c, doc.routes, view, layerState(doc, "ground").visible);
   }
   if (o.static) {
     drawWalls(c, doc.walls, doc.doors, { secret: o.secret, leaf: o.leaf }); for (const i of doc.items) if (i.layer === "static" && !isText(i) && seen(i)) drawItem(c, i, ppc, !doc.region);

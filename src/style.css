@@ -165,3 +165,4 @@ dialog.library[open] { display: grid; grid-template-rows: auto auto auto minmax(
 .libfoot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 12px; } .libfoot[hidden] { display: none; } .libfoot strong { flex: 1 0 100%; } .libfoot button { padding: 0 12px; }
 .pair.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .floors li { grid-template-columns: minmax(0, 1fr); align-content: start; } .tiled { width: 100%; border-radius: 6px; } .floors .err { margin: 0; }
 .names input[type=checkbox] { width: 22px; height: 22px; min-height: 0; padding: 0; }
+.tags.wrap { flex-wrap: wrap; overflow: visible; }

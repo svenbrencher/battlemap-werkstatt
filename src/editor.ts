@@ -2,14 +2,16 @@ import { cellAt, snapItem, snapVertex, worldSize } from "./grid";
 import { autoGlow, drawLighting, drawLightIcons, makeLight, offWall } from "./lights";
 import { prop } from "./props";
 import { cachedOp, drawItem, drawScene, hits, previewOp, renderGround, wallBox, type Box } from "./render";
-import { layerOf, layersOf, layerState, softOf, uid, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type Light, type LightKind, type MapDoc, type Paint, type Pt, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
-import { isText, itemSize, lineLength, nearRoute, num as len, routeBox, routeLine, smooth, travel, UNIT } from "./region";
+import { layerOf, layersOf, layerState, softOf, uid, type CrossKind, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type Light, type LightKind, type MapDoc, type Paint, type Pt, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
+import { isText, itemSize, lineLength, nearRoute, num as len, routeBox, routeLine, smooth, UNIT } from "./region";
+import { travel, tripOf, type TripChoice } from "./travel";
+import { crossings, joinAt, type Crossing } from "./ways";
 import { roomAt } from "./rooms";
 import { doorPose, nearestOnWalls, segments, simplify } from "./walls";
 
 export type Tool = "select" | "ground" | "wall" | "door" | "library" | "light" | "route" | "names" | "measure" | "layers";
 /** „items“: mehrere Elemente, ids nennt alle und id das erste. */
-export type Selection = { type: "item" | "items" | "wall" | "door" | "light" | "route"; id: string; ids?: string[] } | null;
+export type Selection = { type: "item" | "items" | "wall" | "door" | "light" | "route" | "cross"; id: string; ids?: string[] } | null;
 export type Step = "front" | "up" | "down" | "back";
 
 export interface Settings {
@@ -21,12 +23,13 @@ export interface Settings {
   paint: Paint; groundMode: "brush" | "cells" | "rect"; brush: number;
   wallStyle: WallStyle; wallLow: boolean; wallMode: "room" | "line" | "free"; roomFloor: TerrainId | null;
   light: LightKind; lightView: boolean;
-  route: RouteKind; river: number;
+  route: RouteKind; river: number; trip: TripChoice;
   /** Schriftart und Text, die der nächste Tipp mit dem Namenswerkzeug setzt. */
   text: string; name: string;
   door: DoorKind; stamp: string | null; snap: boolean;
 }
 
+type Movable = Item | Wall | Door | Light | Route;
 type Gesture =
   | { k: "none" }
   | { k: "pan"; x: number; y: number; moved: boolean; tap: boolean }
@@ -80,6 +83,7 @@ export class Editor {
   private live: MapDoc | null = null;
   private stop = new AbortController();
   private fitted = false;
+  private told = false;
   private lastPlaced: string | null = null;
   /** Letzter kurzer Tipp mit dem Bodenwerkzeug, für das Füllen per Doppeltipp. */
   private dab: { t: number; x: number; y: number; op: GroundOp | null } | null = null;
@@ -142,9 +146,10 @@ export class Editor {
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
 
-  selected(): Item | Wall | Door | Light | Route | undefined {
+  selected(): Item | Wall | Door | Light | Route | Crossing | undefined {
     const s = this.sel; if (!s) return;
     if (s.type === "route") return this.doc.routes?.find((i) => i.id === s.id);
+    if (s.type === "cross") return this.crossings().find((i) => i.id === s.id);
     if (s.type === "light") return this.doc.lights?.find((i) => i.id === s.id);
     return s.type === "item" || s.type === "items" ? this.doc.items.find((i) => i.id === s.id) : s.type === "wall" ? this.doc.walls.find((i) => i.id === s.id) : this.doc.doors.find((i) => i.id === s.id);
   }
@@ -169,10 +174,15 @@ export class Editor {
   updateDoor(id: string, p: Partial<Door>) { this.commit({ ...this.doc, doors: this.doc.doors.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
   updateWall(id: string, p: Partial<Wall>) { this.commit({ ...this.doc, walls: this.doc.walls.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
   updateLight(id: string, p: Partial<Light>) { this.commit({ ...this.doc, lights: this.doc.lights?.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
+  /** Brücken und Furten, solange Fluss und Straße zu sehen sind. */
+  private crossings(): Crossing[] { const d = this.doc; return d.routes && layerState(d, "ground").visible && layerState(d, "routes").visible ? crossings(d.routes) : []; }
+  setCrossing(o: Crossing, k: CrossKind) { this.updateRoute(o.road, { over: { ...this.doc.routes?.find((r) => r.id === o.road)?.over, [o.key]: k } }); }
   updateRoute(id: string, p: Partial<Route>) { this.commit({ ...this.doc, routes: this.doc.routes?.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
   addLights(l: Light[]) { this.commit({ ...this.doc, lights: [...(this.doc.lights ?? []), ...l] }); }
   remove() {
-    const s = this.sel; if (!s) return; this.sel = null; const d = this.doc;
+    const s = this.sel; if (!s) return;
+    if (s.type === "cross") { const o = this.selected() as Crossing | undefined; this.sel = null; if (o) this.setCrossing(o, "none"); return; }
+    this.sel = null; const d = this.doc;
     if (s.type === "item" || s.type === "items") { const ids = new Set(s.ids ?? [s.id]); this.commit({ ...d, items: d.items.filter((i) => !ids.has(i.id)) }); }
     else if (s.type === "light") this.commit({ ...d, lights: d.lights?.filter((i) => i.id !== s.id) });
     else if (s.type === "route") this.commit({ ...d, routes: d.routes?.filter((i) => i.id !== s.id) });
@@ -285,6 +295,7 @@ export class Editor {
       const n = nearestOnWalls(this.doc.walls, p); if (n && n.dist < Math.max(0.2, tol)) return { type: "wall", id: n.wall.id };
     }
     if (this.free("routes")) {
+      const o = this.crossings().map((o) => ({ o, d: Math.hypot(o.x - p[0], o.y - p[1]) })).sort((a, b) => a.d - b.d)[0]; if (o && o.d < Math.max(0.24, Math.min(0.4, tol * 0.8))) return { type: "cross", id: o.o.id };
       const near = (this.doc.routes ?? []).filter((r) => r.kind !== "river").map((r) => ({ r, d: nearRoute(r, p) })).sort((a, b) => a.d - b.d)[0]; if (near && near.d < Math.max(0.15, tol)) return { type: "route", id: near.r.id };
     }
     if (this.free("ground")) { const near = (this.doc.routes ?? []).filter((r) => r.kind === "river").map((r) => ({ r, d: nearRoute(r, p) })).sort((a, b) => a.d - b.d)[0]; if (near && near.d < Math.max(0.15, tol)) return { type: "route", id: near.r.id }; }
@@ -310,16 +321,18 @@ export class Editor {
     this.press = { t: performance.now(), x, y };
     if (t === "ground") { if (this.usable("ground")) this.startPaint(p); }
     else if (t === "wall") { if (this.usable("static")) this.startWall(p); }
-    else if (t === "route") { if (this.usable(this.set.route === "river" ? "ground" : "routes")) { this.sel = null; this.g = { k: "trace", pts: [this.anchor(p)], route: true }; this.onUI(); } }
+    else if (t === "route") { if (this.usable(this.set.route === "river" ? "ground" : "routes")) { this.sel = null; this.g = { k: "trace", pts: [this.anchor(p, true)], route: true }; this.onUI(); } }
     else if (t === "measure") { this.track = []; this.g = { k: "trace", pts: [this.anchor(p)], route: false }; }
     else this.startSelect(p, x, y);
     this.draw();
   };
 
   /** Wege beginnen und enden genau an Orten, wenn sie dicht daneben liegen. */
-  private anchor(p: Pt): Pt {
+  private anchor(p: Pt, route = false): Pt {
     const tol = Math.max(0.45, 18 / this.view.z), hit = this.doc.items.filter((i) => prop(i.def)?.cat === "Orte").map((i) => ({ i, d: Math.hypot(i.x - p[0], i.y - p[1]) })).sort((a, b) => a.d - b.d)[0];
-    return hit && hit.d < tol ? [hit.i.x, hit.i.y] : p;
+    if (hit && hit.d < tol) return [hit.i.x, hit.i.y];
+    // Straßen und Pfade schließen aneinander an, so entsteht eine Kreuzung ohne Lücke
+    return (route && ["road", "trail"].includes(this.set.route) && joinAt(p, this.doc.routes ?? [], Math.max(0.25, 14 / this.view.z))) || p;
   }
   private startPaint(p: Pt) {
     const { paint: t, groundMode: m, brush: w } = this.set;
@@ -366,20 +379,21 @@ export class Editor {
     // sonst ließe sich kein Krug auf einen Tisch stellen.
     const fresh = this.set.tool === "library" && this.lastPlaced && this.doc.items.some((i) => i.id === this.lastPlaced && this.free(layerOf(i))) && this.over(this.lastPlaced, p);
     if (fresh) {
-      this.sel = { type: "item", id: this.lastPlaced! }; this.g = { k: "move", start: p, orig: this.selected()!, moved: false };
+      this.sel = { type: "item", id: this.lastPlaced! }; this.g = { k: "move", start: p, orig: this.selected() as Movable, moved: false };
       this.set.stamp = null; this.lastPlaced = null; this.onGrab(); return;
     }
     const s = stamping ? null : this.pick(p);
     if (this.set.tool === "select" && (this.set.multi || this.shift)) {
       const old = this.chosen.map((i) => i.id);
       if (s?.type !== "item") { this.g = { k: "band", a: p, b: p, moved: false }; return; }
-      const m = this.mates(s.id), had = old.includes(s.id); this.g = { k: "move", start: p, orig: this.selected()!, moved: false, tapped: had ? m : undefined };
-      if (!had) this.sel = this.selOf([...old, ...m]); (this.g as { orig: unknown }).orig = this.selected()!; this.onUI(); return;
+      const m = this.mates(s.id), had = old.includes(s.id); this.g = { k: "move", start: p, orig: this.selected() as Movable, moved: false, tapped: had ? m : undefined };
+      if (!had) this.sel = this.selOf([...old, ...m]); (this.g as { orig: unknown }).orig = this.selected() as Movable; this.onUI(); return;
     }
     if (!s) { this.g = { k: "pan", x, y, moved: false, tap: true }; return; }
+    if (s.type === "cross") { this.sel = s; this.g = { k: "none" }; this.onUI(); this.draw(); return; }
     // Wer eine Auswahl an einem ihrer Teile zieht, bewegt sie ganz
     if (s.type === "item" && !this.sel?.ids?.includes(s.id)) this.sel = this.selOf(this.mates(s.id)); else if (s.type !== "item") this.sel = s;
-    this.g = { k: "move", start: p, orig: this.selected()!, moved: false }; this.onUI();
+    this.g = { k: "move", start: p, orig: this.selected() as Movable, moved: false }; this.onUI();
   }
 
   private startLight(p: Pt, x: number, y: number) {
@@ -538,10 +552,16 @@ export class Editor {
   }
 
   private endTrace(g: { pts: Pt[]; route: boolean }) {
-    const last = this.anchor(g.pts[g.pts.length - 1]), pts = simplify([...g.pts.slice(0, -1), last], 0.07); if (pts.length < 2 || lineLength(pts) < 0.3) { this.onUI(); return; }
+    const raw = g.pts[g.pts.length - 1], last = this.anchor(raw, g.route), pts = simplify([...g.pts.slice(0, -1), last], 0.07);
+    if (pts.length < 2 || lineLength(pts) < 0.3) {
+      // Nur getippt: Wege und Übergänge lassen sich auch mit dem Zeichenwerkzeug auswählen
+      const s = g.route ? this.pick(raw) : null; if (s?.type === "route" || s?.type === "cross") this.sel = s; this.onUI(); return;
+    }
     if (!g.route) { this.track = smooth(pts, 5); this.onUI(); return; }
     const r: Route = { id: uid(), kind: this.set.route, pts, ...(this.set.route === "river" ? { w: this.set.river } : {}) };
     this.sel = { type: "route", id: r.id }; this.commit({ ...this.doc, routes: [...(this.doc.routes ?? []), r] });
+    const n = this.crossings().find((o) => o.road === r.id || o.key.startsWith(`${r.id}:`));
+    if (n && !this.told) { this.told = true; this.toast(`Hier ist eine ${n.kind === "ford" ? "Furt" : "Brücke"} entstanden. Tippe sie an, um das zu ändern.`); }
   }
 
   private tapAt(p: Pt) {
@@ -704,6 +724,9 @@ export class Editor {
     } else if (s.type === "route") {
       const o = d.routes?.find((x) => x.id === s.id); if (!o) return;
       c.beginPath(); routeLine(o).forEach((v, n) => (n ? c.lineTo(...v) : c.moveTo(...v))); c.lineJoin = c.lineCap = "round"; frame();
+    } else if (s.type === "cross") {
+      const o = this.selected() as Crossing | undefined; if (!o) return;
+      c.save(); c.translate(o.x, o.y); c.rotate(o.ang); c.beginPath(); c.rect(-o.len / 2 - 0.1, -0.24, o.len + 0.2, 0.48); frame(); c.restore();
     } else if (s.type === "door") {
       const o = d.doors.find((x) => x.id === s.id), p = o && doorPose(o, d.walls); if (!p) return;
       c.save(); c.translate(p.x, p.y); c.rotate(p.ang); c.beginPath(); c.rect(-p.half - 0.12, -0.32, p.half * 2 + 0.24, 0.64); frame(); c.restore();
@@ -717,7 +740,7 @@ export class Editor {
     const g = this.g; let b: Box | null = null, line = false;
     if (g.k === "reach") { const l = (this.live ?? this.doc).lights?.find((q) => q.id === g.orig.id); if (l) this.tag(c, `hell ${num(l.bright)}, dämmrig ${num(l.dim)} Felder`, l.x, l.y - 30 / this.view.z); return; }
     const way = g.k === "trace" ? g.pts : this.set.tool === "measure" ? this.track : [], r = this.doc.region;
-    if (r && way.length > 1) { const n = lineLength(way), e = way[way.length - 1]; this.tag(c, `${len(n * r.per)} ${UNIT[r.unit]}, ${travel(n, r, 24)}`, e[0], e[1] - 12 / this.view.z); return; }
+    if (r && way.length > 1) { const n = lineLength(way), e = way[way.length - 1], t = tripOf(this.set.trip); this.tag(c, `${len(n * r.per)} ${UNIT[r.unit]}, ${t.trip.name}: ${travel(n, r, t.mph[1], t.hours)}`, e[0], e[1] - 12 / this.view.z); return; }
     if (r && g.k === "op") return;
     if (g.k === "wall" && !g.free) { b = wallBox({ id: "", pts: g.pts, closed: false, style: "stone" }); line = !g.rect; }
     else if (g.k === "op" && g.op.k === "poly") b = wallBox({ id: "", pts: g.op.pts, closed: false, style: "stone" });
@@ -728,7 +751,7 @@ export class Editor {
   }
   private tag(c: CanvasRenderingContext2D, t: string, wx: number, wy: number) {
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.font = "700 16px 'Alegreya Sans', sans-serif";
-    const x = this.view.x + wx * this.view.z, y = Math.max(24, this.view.y + wy * this.view.z - 24), m = c.measureText(t).width + 20;
+    const m = c.measureText(t).width + 20, x = Math.max(m / 2 + 6, Math.min(this.size.w - m / 2 - 6, this.view.x + wx * this.view.z)), y = Math.max(24, this.view.y + wy * this.view.z - 24);
     c.fillStyle = "#12292f"; c.beginPath(); c.roundRect(x - m / 2, y - 14, m, 28, 6); c.fill(); c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(t, x, y + 1);
   }
 }

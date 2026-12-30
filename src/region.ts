@@ -13,7 +13,7 @@ import { softOf, type GroundOp, type Item, type MapDoc, type Pt, type Region, ty
  */
 type C = CanvasRenderingContext2D;
 type Box = [number, number, number, number];
-const INK = "#3a2e25";
+export const INK = "#3a2e25";
 export const REACH = 1.8; // So weit wirken Küstenlinien und Berge über ihre Fläche hinaus
 
 /* ---------- Natürliche Ränder ---------- */
@@ -87,20 +87,23 @@ export const nearRoute = (r: Route, p: Pt) => toLine(p, routeLine(r));
 export function routeBox(r: Route): Box { const l = routeLine(r), x = l.map((q) => q[0]), y = l.map((q) => q[1]); return [Math.min(...x) - 0.5, Math.min(...y) - 0.5, Math.max(...x) + 0.5, Math.max(...y) + 0.5]; }
 
 const beds = new WeakMap<Route, Path2D>();
+/** Halbe Breite an der Stelle t zwischen Quelle (0) und Mündung (1). */
+export const riverHalf = (r: Route, t: number) => (r.w ?? 2) * 0.062 * (0.4 + 0.6 * Math.min(1, t * 1.25));
 /** Von der Quelle zur Mündung immer breiter. */
-function riverBed(r: Route): Path2D {
+export function riverBed(r: Route): Path2D {
   let p = beds.get(r); if (p) return p;
-  p = new Path2D(); const l = routeLine(r), n = l.length - 1, R = (r.w ?? 2) * 0.062, at = (i: number) => R * (0.4 + 0.6 * Math.min(1, (i / Math.max(1, n)) * 1.25));
+  p = new Path2D(); const l = routeLine(r), n = l.length - 1, at = (i: number) => riverHalf(r, i / Math.max(1, n));
   for (let i = 1; i <= n; i++) capsule(l[i - 1], l[i], at(i - 1), at(i)).forEach((q, k) => (k ? p!.lineTo(...q) : p!.moveTo(...q)));
   p.closePath(); beds.set(r, p); return p;
 }
-export function drawRoute(c: C, r: Route) {
+/** pass: 0 zeichnet nur den Rand, 1 nur den Belag, ohne Angabe beides. */
+export function drawRoute(c: C, r: Route, pass?: 0 | 1) {
   const l = routeLine(r); c.save(); c.lineJoin = "round"; c.lineCap = "round";
   const go = (w: number, col: string, dash: number[] = []) => { c.setLineDash(dash); c.lineWidth = w; c.strokeStyle = col; c.stroke(); };
   c.beginPath(); l.forEach((q, i) => (i ? c.lineTo(...q) : c.moveTo(...q)));
   if (r.kind === "river") go((r.w ?? 2) * 0.1, "#7fa9ac");
-  else if (r.kind === "road") { go(0.17, "rgba(58,40,24,.85)"); go(0.1, "#e3cd9b"); }
-  else if (r.kind === "trail") { go(0.12, "rgba(244,234,205,.6)", [0.2, 0.2]); go(0.07, "#6b4527", [0.2, 0.2]); }
+  else if (r.kind === "road") { if (pass !== 1) go(0.17, "#5f4a35"); if (pass !== 0) go(0.1, "#e3cd9b"); }
+  else if (r.kind === "trail") { if (pass !== 1) go(0.12, "rgba(244,234,205,.6)", [0.2, 0.2]); if (pass !== 0) go(0.07, "#6b4527", [0.2, 0.2]); }
   else if (r.kind === "border") { c.lineCap = "butt"; go(0.22, "rgba(160,50,38,.2)"); go(0.075, "#9b3328", [0.32, 0.13, 0.07, 0.13]); }
   else { go(0.12, "rgba(20,60,74,.4)", [0.05, 0.24]); go(0.075, "#f3ead0", [0.05, 0.24]); }
   c.restore();
@@ -280,11 +283,6 @@ export function drawScaleBar(c: C, doc: MapDoc) {
   c.restore();
 }
 export const UNIT: Record<Region["unit"], string> = { km: "km", mi: "Meilen" };
-/** Tagesreise zu Fuß nach den D&D-Regeln: 18, 24 oder 30 Meilen in acht Stunden. */
-export const PACES = [["Vorsichtig", 18], ["Normal", 24], ["Eilig", 30]] as const;
-export function travel(cells: number, r: Region, miles: number): string {
-  const d = (cells * r.per) / (r.unit === "km" ? 1.609344 : 1) / miles; return d < 0.95 ? `${num(Math.max(0.1, d * 8))} Stunden` : `${num(d)} ${num(d) === "1" ? "Tag" : "Tage"}`;
-}
 
 /* ---------- Namen würfeln ---------- */
 
