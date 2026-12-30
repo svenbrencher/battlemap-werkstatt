@@ -73,12 +73,13 @@ function lit(l: Light, d: MapDoc): Path2D {
 
 let veil: HTMLCanvasElement | null = null;
 /** Vorschau der Beleuchtung. In Foundry rechnet Foundry selbst, ins Kartenbild kommt davon nichts. */
-export function drawLighting(c: CanvasRenderingContext2D, d: MapDoc) {
-  const lights = d.lights ?? [], dark = d.dark ?? 0; if (!lights.length && !dark) return;
+export function drawLighting(c: CanvasRenderingContext2D, d: MapDoc, lum = 1) {
+  // lum: Helligkeit der Tageszeit. Lampen heben sie in ihrem Umkreis auf.
+  const lights = d.lights ?? [], shade = 1 - (1 - 0.9 * (d.dark ?? 0)) * Math.min(1, lum), dark = Math.min(1, shade / 0.9); if (!lights.length && !dark) return;
   const m = c.getTransform(), W = c.canvas.width, H = c.canvas.height;
   if (dark) {
     veil ??= document.createElement("canvas"); const w = Math.ceil(W / 2), h = Math.ceil(H / 2); if (veil.width !== w || veil.height !== h) { veil.width = w; veil.height = h; }
-    const v = veil.getContext("2d")!; v.setTransform(1, 0, 0, 1, 0, 0); v.globalCompositeOperation = "source-over"; v.clearRect(0, 0, w, h); v.fillStyle = `rgba(7,9,26,${0.9 * dark})`; v.fillRect(0, 0, w, h);
+    const v = veil.getContext("2d")!; v.setTransform(1, 0, 0, 1, 0, 0); v.globalCompositeOperation = "source-over"; v.clearRect(0, 0, w, h); v.fillStyle = `rgba(7,9,26,${shade})`; v.fillRect(0, 0, w, h);
     v.setTransform(m.a / 2, 0, 0, m.d / 2, m.e / 2, m.f / 2); v.globalCompositeOperation = "destination-out";
     for (const l of lights) { const g = v.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.dim), b = Math.min(0.98, l.bright / l.dim); g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(b * 0.85, "rgba(0,0,0,.88)"); g.addColorStop(1, "rgba(0,0,0,0)"); v.fillStyle = g; v.fill(lit(l, d)); }
     c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(veil, 0, 0, w * 2, h * 2); c.restore();

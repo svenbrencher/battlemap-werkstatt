@@ -1,3 +1,4 @@
+import { parseSun } from "./sun";
 import type { Asset } from "./assets";
 import type { LookRecord } from "./looks";
 import { isOwn, PROPS } from "./props";
@@ -74,6 +75,7 @@ export function parseMap(text: string): MapDoc {
   for (const r of d.routes ?? []) if (r.over !== undefined) { const o = Object.entries(r.over && typeof r.over === "object" ? r.over : {}).filter(([, k]) => CROSS_KINDS.includes(k)); if (o.length) r.over = Object.fromEntries(o); else delete r.over; }
   if (d.style && !["paint", "parchment", "moon", "grim"].includes(d.style)) delete d.style;
   d.items = d.items.filter((i) => defs.has(i.def) || isOwn(i.def));
+  const sun = parseSun(d.sun); if (sun) d.sun = sun; else delete d.sun;
   if (d.soft !== undefined && ![0, 1, 2].includes(d.soft)) delete d.soft;
   for (const l of ["routes", "labels"] as const) { const s = d.layers[l]; if (s !== undefined && (typeof s?.visible !== "boolean" || typeof s.locked !== "boolean")) delete d.layers[l]; }
   for (const l of d.lights) if (l.item !== undefined && typeof l.item !== "string") delete l.item;

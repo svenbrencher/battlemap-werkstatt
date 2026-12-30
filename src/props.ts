@@ -1,3 +1,4 @@
+import { smear } from "./sun";
 import { rng } from "./noise";
 import { REGION_PROPS } from "./regionprops";
 import type { Item, LightKind } from "./types";
@@ -232,17 +233,27 @@ function placeholder(id: string): PropDef {
 }
 export function setOwn(d: PropDef) { own.set(d.id, d); forget(d.id); }
 export function dropOwn(id: string) { own.delete(id); forget(id); }
-function forget(id: string) { for (const k of cache.keys()) if (k.startsWith(id + "|")) cache.delete(k); }
+function forget(id: string) { for (const k of cache.keys()) if (k.startsWith(id + "|")) cache.delete(k); for (const k of longs.keys()) if (k.startsWith(id + "|")) longs.delete(k); }
 
 /** Bilder des gewählten Stils. Größe, Ebene und Schatten bleiben die des Elements, nur gezeichnet wird anders. */
 let skins = new Map<string, (c: C) => void>();
-export function setSkins(m: Map<string, (c: C) => void>) { skins = m; cache.clear(); }
+export function setSkins(m: Map<string, (c: C) => void>) { skins = m; cache.clear(); longs.clear(); }
 /** Zeichnet das Stilbild eines Teils, etwa eines Türblatts. false: Es gibt keines. */
 export function paintSkin(id: string, c: C): boolean { const f = skins.get(id); if (f) f(c); return !!f; }
 
 export interface Sprite { img: HTMLCanvasElement; shadow: HTMLCanvasElement | null; w: number; h: number }
 const PAD = 0.12;
 const cache = new Map<string, Sprite>();
+
+/** Lang gezogener Schatten im Bezugssystem des Elements. dx, dy in Feldern; die Fläche ist um m Felder je Seite größer. */
+export interface Long { img: HTMLCanvasElement; w: number; h: number }
+const longs = new Map<string, Long>();
+export function longShadow(d: PropDef, ppc: number, dx: number, dy: number): Long | null {
+  const s = sprite(d, ppc); if (!s.shadow) return null; const lod = Math.min(80, s.shadow.width / s.w), q = (v: number) => Math.round(v * 24) / 24, x = q(dx), y = q(dy), key = `${d.id}|${lod}|${x}|${y}`; let l = longs.get(key); if (l) return l;
+  const w = s.w + Math.abs(x) * 2, h = s.h + Math.abs(y) * 2, img = document.createElement("canvas"); img.width = Math.ceil(w * lod); img.height = Math.ceil(h * lod);
+  const c = img.getContext("2d")!; c.imageSmoothingQuality = "high"; c.drawImage(s.shadow, Math.abs(x) * lod, Math.abs(y) * lod, s.w * lod, s.h * lod); smear(c, x * lod, y * lod);
+  if (longs.size > 160) longs.clear(); longs.set(key, (l = { img, w, h })); return l;
+}
 
 /** Gerastertes Element samt Silhouette für den Schatten, je Auflösungsstufe einmal erzeugt. */
 export function sprite(d: PropDef, ppc: number): Sprite {

@@ -1,3 +1,5 @@
+import { clock, compass, lightOf, NEUTRAL, partOfDay } from "./sun";
+import type { Sun } from "./types";
 import { floorPart } from "./parts";
 import { isFav, toggleFav, used } from "./assets";
 import { Editor, type Settings, type Tool } from "./editor";
@@ -21,8 +23,8 @@ import { allFloors, isOwnFloor, pattern, REGION_TERRAINS, terrain, texture } fro
 import { layersOf, layerState, softOf, type CrossKind, type Door, type DoorKind, type Item, type Light, type LightKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { h, icon, segmented, toast } from "./ui";
 
-const TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Boden"], ["wall", "Wand & Tür"], ["library", "Elemente"], ["light", "Licht"], ["layers", "Ebenen"]];
-const REGION_TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Gelände"], ["route", "Wege"], ["library", "Orte"], ["names", "Namen"], ["measure", "Messen"], ["layers", "Ebenen"]];
+const TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Boden"], ["wall", "Wand & Tür"], ["library", "Elemente"], ["light", "Licht"], ["layers", "Ansicht"]];
+const REGION_TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Gelände"], ["route", "Wege"], ["library", "Orte"], ["names", "Namen"], ["measure", "Messen"], ["layers", "Ansicht"]];
 const DOORS: [DoorKind, string][] = [["door", "Tür"], ["double", "Doppeltür"], ["secret", "Geheimtür"], ["grate", "Gitter"], ["window", "Fenster"], ["arch", "Durchgang"]];
 
 const RIVERS: [string, string][] = [["1", "Bach"], ["2", "Fluss"], ["4", "Strom"]];
@@ -124,6 +126,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         pickOf("Schriftart", Object.entries(TEXTS).map(([k, t]) => [k, t.name]), i.def, (k) => ed.updateItem(i.id, { def: k })));
       else if (i.layer === "creatures" || d.cat === "Orte" || d.cat === "Landschaft") kids.push(h("input", { type: "text", value: i.label ?? "", placeholder: d.name, "aria-label": "Beschriftung", maxLength: 40, onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); (e.target as HTMLElement).blur(); if (ed.doc.items.some((x) => x.id === i.id)) ed.updateItem(i.id, { label: v || undefined }); } }));
       else kids.push(h("strong", null, d.name));
+      if (ed.inner) kids.push(b("group", "Ganze Gruppe auswählen", () => ed.leave()));
       if (!region) kids.push(b("rotate", "Um 45 Grad drehen", () => ed.updateItem(i.id, { rot: i.rot + Math.PI / 4 })));
       if (!isText(i)) kids.push(b("flip", "Spiegeln", () => ed.updateItem(i.id, { flip: !i.flip })));
       kids.push(stack(), b("copy", "Duplizieren", () => ed.duplicate()));
@@ -165,7 +168,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   function panelView() {
     panel.dataset.tool = set.tool;
     const kids: (Node | false)[] = [];
-    if (set.tool === "select") kids.push(h("p", { class: "hint" }, (region ? "Tippe einen Ort, einen Namen oder einen Weg an." : "Tippe ein Element, eine Wand oder eine Tür an.") + " Mit zwei Fingern verschiebst und zoomst Du. Kurz mit zwei Fingern tippen macht den letzten Schritt rückgängig."),
+    if (set.tool === "select") kids.push(h("p", { class: "hint" }, (region ? "Tippe einen Ort, einen Namen oder einen Weg an." : "Tippe ein Element, eine Wand oder eine Tür an.") + " Mit zwei Fingern verschiebst und zoomst Du. Doppeltipp auf ein Element einer Gruppe bearbeitet es einzeln. Kurz mit zwei Fingern tippen macht den letzten Schritt rückgängig."),
       h("div", { class: "opts" }, segmented("Auswählen", [["one", "Einzeln"], ["many", "Mehrere"]], set.multi ? "many" : "one", (v) => { set.multi = v === "many"; repaint(); }), snapBox()),
       set.multi && h("p", { class: "hint" }, "Tippe Elemente nacheinander an oder zieh auf freier Fläche einen Rahmen. Danach kannst Du sie gruppieren."));
     if (set.tool === "ground") {
@@ -188,6 +191,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     }
     if (set.tool === "door") kids.push(h("p", { class: "hint" }, "Wähle eine Art und tippe auf eine Wand."), tiles(...DOORS.map(([k, t]) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.door === k), onclick: () => { set.door = k; repaint(); } }, doorSample(k), t, !["secret", "arch"].includes(k) && lacking(`d-${k}`) && lackMark()))));
     if (set.tool === "light") {
+      kids.push(...sunBox());
       const dark = ed.doc.dark ?? 0, pct = (v: number) => `${Math.round(v * 100)} %`;
       kids.push(h("div", { class: "opts" },
         h("label", { class: "range" }, h("span", null, "Dunkelheit"), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(dark), oninput: (e: Event) => { const v = Number((e.target as HTMLInputElement).value); ed.patch({ dark: v }); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = pct(v); } }), h("output", null, pct(dark))),
@@ -236,6 +240,28 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       if (ed.doc.grid.kind !== "none") kids.push(h("label", { class: "check" }, h("input", { type: "checkbox", checked: ed.doc.grid.show, onchange: (e: Event) => ed.patch({ grid: { ...ed.doc.grid, show: (e.target as HTMLInputElement).checked } }) }), h("span", null, "Raster anzeigen")));
     }
     panel.replaceChildren(...(kids.filter(Boolean) as Node[]));
+  }
+
+  /** Tageszeit mit Feinabstimmung. Beim Ziehen zeichnet nur die Karte neu, die Regler darunter wandern mit. */
+  let fine = false;
+  function sunBox(): Node[] {
+    const now = (): Sun => ed.doc.sun ?? { t: NEUTRAL }, rows: (() => void)[] = [], sync = () => rows.forEach((f) => f());
+    const put = (s: Sun | undefined) => { ed.patch({ sun: s }); sync(); }, settle = () => ed.refresh();
+    const range = (label: string, max: number, step: number, get: () => number, show: () => string, on: (v: number) => void) => {
+      const i = h("input", { type: "range", min: "0", max: String(max), step: String(step), "aria-label": label, oninput: () => on(Number(i.value)), onchange: settle }), o = h("output", null);
+      rows.push(() => { i.value = String(get()); o.textContent = show(); i.setAttribute("aria-valuetext", show()); }); return h("label", { class: "range" }, h("span", null, label), i, o);
+    };
+    const pct = (v: number) => `${Math.round(v * 100)} %`, l = () => lightOf(now()), own = (p: Partial<Sun>) => put({ ...now(), ...p });
+    const color = h("input", { type: "color", "aria-label": "Farbe der Einfärbung", oninput: () => own({ tint: color.value, ...(l().mix ? {} : { mix: 0.3 }) }) }); rows.push(() => { color.value = l().tint; });
+    const auto = h("button", { type: "button", onclick: () => { put({ t: now().t }); settle(); } }, "Wieder nach Uhrzeit"), off = h("button", { type: "button", onclick: () => { put(undefined); settle(); } }, "Tageszeit aus");
+    rows.push(() => { auto.disabled = Object.keys(ed.doc.sun ?? {}).length < 2; off.disabled = !ed.doc.sun; });
+    const box = h("div", { class: "opts suntime" }, range("Tageszeit", 24, 0.25, () => now().t, () => (ed.doc.sun ? `${clock(now().t)}, ${partOfDay(now().t)}` : "aus"), (t) => put({ ...now(), t })));
+    const more = h("details", { class: "sun", open: fine, ontoggle: () => { fine = more.open; } }, h("summary", null, "Licht und Schatten anpassen"), h("div", { class: "fine" },
+      range("Helligkeit", 1.5, 0.05, () => l().bright, () => pct(l().bright), (v) => own({ bright: Math.max(0.1, v) })), range("Sättigung", 1, 0.05, () => l().sat, () => pct(l().sat), (v) => own({ sat: v })),
+      h("div", { class: "tint" }, range("Einfärbung", 1, 0.05, () => l().mix, () => pct(l().mix), (v) => own({ mix: v })), color),
+      range("Schattenlänge", 6, 0.1, () => l().len, () => num(Math.round(l().len * 10) / 10), (v) => own({ len: v })), range("Schattenrichtung", 345, 15, () => ((l().dir % 360) + 360) % 360, () => compass(l().dir), (v) => own({ dir: v })),
+      h("div", { class: "row" }, auto, off)));
+    sync(); return [box, more];
   }
 
   /** Ablage, Suche und der Weg in die ganze Bibliothek. */

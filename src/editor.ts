@@ -1,3 +1,4 @@
+import { filterOf } from "./sun";
 import { cellAt, snapItem, snapVertex, worldSize } from "./grid";
 import { autoGlow, drawLighting, drawLightIcons, makeLight, offWall } from "./lights";
 import { prop } from "./props";
@@ -41,7 +42,8 @@ type Gesture =
   | { k: "trace"; pts: Pt[]; route: boolean }
   | { k: "reach"; orig: Light }
   | { k: "rotate"; orig: Item }
-  | { k: "scale"; orig: Item; d0: number };
+  | { k: "scale"; orig: Item; d0: number }
+  | { k: "spin" | "grow"; list: Item[]; c: Pt; start: Pt };
 
 const num = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
 const LODS = [32, 64, 128], CHUNK = 512;
@@ -135,7 +137,7 @@ export class Editor {
   patch(p: Partial<MapDoc>) { this.doc = { ...this.doc, ...p, updated: Date.now() }; if (p.soft !== undefined) this.chunks.clear(); this.onChange(); this.onUI(); this.draw(); }
   private step(from: MapDoc[], to: MapDoc[]) {
     const d = from.pop(); if (!d) return;
-    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid, style: this.doc.style, dark: this.doc.dark, region: this.doc.region, soft: this.doc.soft });
+    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid, style: this.doc.style, dark: this.doc.dark, sun: this.doc.sun, region: this.doc.region, soft: this.doc.soft });
   }
   /** Läuft gerade eine Geste? */
   get busy() { return this.g.k !== "none" || !!this.live; }
@@ -165,9 +167,21 @@ export class Editor {
   ungroup() { const ids = new Set(this.chosen.map((i) => i.id)); this.commit({ ...this.doc, items: this.doc.items.map((i) => { if (!ids.has(i.id) || !i.g) return i; const { g: _, ...rest } = i; return rest; }) }); }
   /** Dreht die Auswahl um ihre gemeinsame Mitte. */
   turn(a = Math.PI / 4) {
-    const l = this.chosen; if (!l.length) return; const b = this.around(l), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, c = Math.cos(a), s = Math.sin(a), ids = new Set(l.map((i) => i.id));
-    this.commit({ ...this.doc, items: this.doc.items.map((i) => (!ids.has(i.id) ? i : l.length === 1 ? { ...i, rot: i.rot + a } : { ...i, x: cx + (i.x - cx) * c - (i.y - cy) * s, y: cy + (i.x - cx) * s + (i.y - cy) * c, rot: i.rot + a })) });
+    const l = this.chosen; if (!l.length) return;
+    this.commit(l.length === 1 ? { ...this.doc, items: this.doc.items.map((i) => (i === l[0] ? { ...i, rot: i.rot + a } : i)) } : this.shaped(l, this.middle(l), a, 1));
   }
+  private middle(l: Item[]): Pt { const b = this.around(l); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; }
+  /** Mehrere Elemente gemeinsam um einen Punkt gedreht und vergrößert. */
+  private shaped(l: Item[], [cx, cy]: Pt, a: number, f: number): MapDoc {
+    const c = Math.cos(a) * f, s = Math.sin(a) * f, by = new Map(l.map((i) => [i.id, i]));
+    return { ...this.doc, items: this.doc.items.map((q) => { const i = by.get(q.id); return i ? { ...i, x: cx + (i.x - cx) * c - (i.y - cy) * s, y: cy + (i.x - cx) * s + (i.y - cy) * c, rot: i.rot + a, s: i.s * f } : q; }) };
+  }
+  /** Gruppe, deren Teile gerade einzeln bearbeitet werden. */
+  get inner(): string | null { return this.within && this.sel?.type === "item" && this.chosen[0]?.g === this.within ? this.within : null; }
+  private within: string | null = null;
+  private knock: { t: number; x: number; y: number; g: string } | null = null;
+  /** Zurück zur ganzen Gruppe. */
+  leave() { const i = this.chosen[0]; this.within = null; if (i) this.select(this.selOf(this.mates(i.id))); }
   private around(l: Item[]): Box { const b = l.map(itemBox); return [Math.min(...b.map((q) => q[0])), Math.min(...b.map((q) => q[1])), Math.max(...b.map((q) => q[2])), Math.max(...b.map((q) => q[3]))]; }
   select(s: Selection) { this.sel = s; this.onUI(); this.draw(); }
   updateItem(id: string, p: Partial<Item>) { this.commit({ ...this.doc, items: this.doc.items.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
@@ -194,7 +208,7 @@ export class Editor {
     if (this.sel?.type === "light" && i) { const { item: _, ...o } = i as Light, n: Light = { ...o, id: uid(), x: o.x + 1 }; this.sel = { type: "light", id: n.id }; this.addLights([n]); return; }
     const l = this.chosen; if (!l.length) return;
     // Gruppen bleiben im Duplikat Gruppen, aber eigene
-    const gs = new Map<string, string>(), pairs = l.map((o): [Item, Item] => { const n = { ...o, id: uid(), x: o.x + 1 }; if (o.g) { if (!gs.has(o.g)) gs.set(o.g, uid()); n.g = gs.get(o.g); } return [o, n]; });
+    const gs = new Map<string, string>(), pairs = l.map((o): [Item, Item] => { const n = { ...o, id: uid(), x: o.x + 1 }; if (o.g) { if (!gs.has(o.g)) gs.set(o.g, this.inner === o.g ? o.g : uid()); n.g = gs.get(o.g); } return [o, n]; });
     const lights = (this.doc.lights ?? []).flatMap((q) => { const p = q.item && pairs.find(([o]) => o.id === q.item); return p ? [{ ...q, id: uid(), item: p[1].id, x: q.x + 1 }] : []; });
     this.sel = this.selOf(pairs.map((p) => p[1].id));
     this.commit({ ...this.doc, items: [...this.doc.items, ...pairs.map((p) => p[1])], ...(lights.length ? { lights: [...(this.doc.lights ?? []), ...lights] } : {}) });
@@ -264,7 +278,10 @@ export class Editor {
   /* ---------- Zeiger ---------- */
 
   private handles(): { rot: Pt; scale: Pt } | null {
-    if (this.sel?.type === "items") return null;
+    if (this.sel?.type === "items") {
+      const l = this.chosen; if (!l.length) return null; const b = this.around(l), px = 1 / this.view.z, hw = (b[2] - b[0]) / 2, hh = (b[3] - b[1]) / 2;
+      return { rot: [b[0] + hw, b[1] - 37 * px], scale: [b[2] + this.gap(hw), b[3] + this.gap(hh)] };
+    }
     const i = this.selected() as Item | undefined, d = i && this.sel?.type === "item" ? prop(i.def) : null;
     if (!i || !d) return null;
     const z = itemSize(i), hw = (z.w / 2) * i.s, hh = (z.h / 2) * i.s, off = 30 / this.view.z, c = Math.cos(i.rot), s = Math.sin(i.rot);
@@ -369,7 +386,8 @@ export class Editor {
     const h = this.handles(), reach = 22 / this.view.z, near = (q: Pt) => Math.hypot(q[0] - p[0], q[1] - p[1]) < reach;
     const cur = this.selected();
     if (h && cur) {
-      const i = cur as Item, mid = Math.hypot(p[0] - i.x, p[1] - i.y); if (Math.min(Math.hypot(h.rot[0] - p[0], h.rot[1] - p[1]), Math.hypot(h.scale[0] - p[0], h.scale[1] - p[1])) < mid) {
+      const list = this.sel?.type === "items" ? this.chosen : null, i = cur as Item, c: Pt = list ? this.middle(list) : [i.x, i.y], mid = Math.hypot(p[0] - c[0], p[1] - c[1]); if (Math.min(Math.hypot(h.rot[0] - p[0], h.rot[1] - p[1]), Math.hypot(h.scale[0] - p[0], h.scale[1] - p[1])) < mid) {
+      if (list && (near(h.rot) || near(h.scale))) { this.g = { k: near(h.rot) ? "spin" : "grow", list, c, start: p }; return; }
       if (near(h.rot)) { this.g = { k: "rotate", orig: i }; return; }
       if (near(h.scale)) { this.g = { k: "scale", orig: i, d0: mid }; return; }
       }
@@ -391,8 +409,10 @@ export class Editor {
     }
     if (!s) { this.g = { k: "pan", x, y, moved: false, tap: true }; return; }
     if (s.type === "cross") { this.sel = s; this.g = { k: "none" }; this.onUI(); this.draw(); return; }
+    // In einer geöffneten Gruppe steht jedes Element für sich
+    const own = s.type === "item" ? this.doc.items.find((i) => i.id === s.id)?.g : undefined; if (this.within && own !== this.within) this.within = null;
     // Wer eine Auswahl an einem ihrer Teile zieht, bewegt sie ganz
-    if (s.type === "item" && !this.sel?.ids?.includes(s.id)) this.sel = this.selOf(this.mates(s.id)); else if (s.type !== "item") this.sel = s;
+    if (s.type === "item" && !this.sel?.ids?.includes(s.id)) this.sel = this.within ? s : this.selOf(this.mates(s.id)); else if (s.type !== "item") this.sel = s;
     this.g = { k: "move", start: p, orig: this.selected() as Movable, moved: false }; this.onUI();
   }
 
@@ -461,6 +481,15 @@ export class Editor {
         if (this.set.snap) { const st = Math.PI / 12; a = Math.round(a / st) * st; }
         this.live = this.withItem({ ...g.orig, rot: a }); break;
       }
+      case "spin": {
+        let a = Math.atan2(p[1] - g.c[1], p[0] - g.c[0]) - Math.atan2(g.start[1] - g.c[1], g.start[0] - g.c[0]); if (this.set.snap) { const st = Math.PI / 12; a = Math.round(a / st) * st; }
+        this.live = settle(this.doc, this.shaped(g.list, g.c, a, 1)); break;
+      }
+      case "grow": {
+        let f = Math.hypot(p[0] - g.c[0], p[1] - g.c[1]) / (Math.hypot(g.start[0] - g.c[0], g.start[1] - g.c[1]) || 1); if (this.set.snap) f = Math.round(f * 8) / 8;
+        // Das kleinste und das größte Element setzen die Grenzen für alle, sonst verschieben sich die Verhältnisse
+        const s = g.list.map((i) => i.s); f = Math.max(0.25 / Math.min(...s), Math.min(6 / Math.max(...s), f)); this.live = settle(this.doc, this.shaped(g.list, g.c, 0, f)); break;
+      }
       case "scale": {
         let s = (g.orig.s * Math.hypot(p[0] - g.orig.x, p[1] - g.orig.y)) / (g.d0 || 1);
         if (this.set.snap) s = Math.round(s * 4) / 4;
@@ -526,11 +555,18 @@ export class Editor {
       if (!g.moved) this.select(null);
       else { const b: Box = [Math.min(g.a[0], g.b[0]), Math.min(g.a[1], g.b[1]), Math.max(g.a[0], g.b[0]), Math.max(g.a[1], g.b[1])]; const ids = new Set(this.chosen.map((i) => i.id)); for (const i of this.doc.items) if (this.free(layerOf(i)) && i.x >= b[0] && i.x <= b[2] && i.y >= b[1] && i.y <= b[3]) this.mates(i.id).forEach((q) => ids.add(q)); this.select(this.selOf([...ids])); }
     } else if (g.k === "move" && !g.moved && g.tapped) this.select(this.selOf(this.chosen.map((i) => i.id).filter((id) => !g.tapped!.includes(id))));
+    else if (g.k === "move" && !g.moved && this.set.tool === "select" && this.sel?.type === "items" && this.knocked(e, p)) { /* Gruppe geöffnet */ }
     else if (g.k === "trace") this.endTrace(g);
     else if (g.k === "wall") { if (Math.hypot(e.clientX - this.canvas.getBoundingClientRect().left - this.press.x, e.clientY - this.canvas.getBoundingClientRect().top - this.press.y) < 6) { const s = this.pick(p); this.select(s?.type === "wall" || s?.type === "door" ? s : null); } else this.endWall(g); }
     else if (live) this.commit(live);
     this.draw();
   };
+  /** Zweiter Tipp auf dieselbe Gruppe wählt das Element darunter einzeln aus. */
+  private knocked(e: PointerEvent, p: Pt): boolean {
+    const s = this.pick(p), g = s?.type === "item" ? this.doc.items.find((i) => i.id === s.id)?.g : undefined, last = this.knock, now = performance.now(); this.knock = null; if (!g) return false;
+    if (last && last.g === g && now - last.t < 450 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24) { this.within = g; this.select(s); return true; }
+    this.knock = { t: now, x: e.clientX, y: e.clientY, g }; return false;
+  }
   private cancel = (e: PointerEvent) => {
     this.touches.delete(e.pointerId); this.g = { k: "none" }; this.live = null; if (!this.touches.size) this.blocked = false; this.draw();
   };
@@ -618,6 +654,7 @@ export class Editor {
     else if (cmd && e.key.toLowerCase() === "d" && ["item", "items", "light"].includes(this.sel?.type ?? "")) { e.preventDefault(); this.duplicate(); }
     else if (cmd && e.key.toLowerCase() === "g") { e.preventDefault(); e.shiftKey ? this.ungroup() : this.group(); }
     else if ((e.key === "Backspace" || e.key === "Delete") && this.sel) { e.preventDefault(); this.remove(); }
+    else if (e.key === "Escape" && this.inner) this.leave();
     else if (e.key === "Escape") { this.set.stamp = null; this.select(null); }
     else if (e.code === "Space" && !t.matches("button")) { e.preventDefault(); this.space = true; }
     else if (!cmd && e.key === "r") this.turn();
@@ -696,9 +733,11 @@ export class Editor {
       if (g.rect && this.set.roomFloor) previewOp(c, { k: "poly", t: this.set.roomFloor, pts: g.pts }, d, k);
       shown = { ...d, walls: [...d.walls, { id: "neu", pts: g.pts, closed: g.rect, style: this.set.wallStyle, low: this.set.wallLow }] };
     }
-    drawScene(c, shown, { grid: d.grid.show, secret: true, static: d.layers.static.visible, objects: d.layers.objects.visible, creatures: d.layers.creatures.visible }, view, k);
+    // Mit Lampen übernimmt die Vorschau der Beleuchtung das Abdunkeln, dann hellen sie die Nacht auf
+    const lum = filterOf(d)?.lum ?? 1, lamps = this.set.lightView && !!d.lights?.length && lum < 1;
+    drawScene(c, shown, { grid: d.grid.show, secret: true, static: d.layers.static.visible, objects: d.layers.objects.visible, creatures: d.layers.creatures.visible, dim: !lamps }, view, k);
     if (this.ghost) { c.globalAlpha = 0.8; drawItem(c, this.ghost, k); c.globalAlpha = 1; }
-    if (this.set.lightView) drawLighting(c, d);
+    if (this.set.lightView) drawLighting(c, d, lamps ? lum : 1);
     c.restore();
     const g = this.g, way = g.k === "trace" ? g.pts : this.set.tool === "measure" ? this.track : [];
     if (way.length > 1) { c.beginPath(); way.forEach((q, i) => (i ? c.lineTo(...q) : c.moveTo(...q))); c.lineJoin = c.lineCap = "round"; c.strokeStyle = "rgba(12,30,36,.75)"; c.lineWidth = 6 / v.z; c.stroke(); c.strokeStyle = "#ffd15c"; c.lineWidth = 3 / v.z; c.stroke(); }
@@ -710,16 +749,19 @@ export class Editor {
   private drawSelection(c: CanvasRenderingContext2D, d: MapDoc) {
     const s = this.sel; if (!s || s.type === "light") return;
     const px = 1 / this.view.z, frame = () => { c.strokeStyle = "rgba(12,30,36,.8)"; c.lineWidth = 4 * px; c.stroke(); c.strokeStyle = "#ffd15c"; c.lineWidth = 2 * px; c.stroke(); };
+    const knob = (x: number, y: number, round: boolean) => { c.beginPath(); round ? c.arc(x, y, 9 * px, 0, 7) : c.rect(x - 8 * px, y - 8 * px, 16 * px, 16 * px); c.fillStyle = "#ffd15c"; c.fill(); c.strokeStyle = "#12292f"; c.lineWidth = 2 * px; c.stroke(); };
+    const dashed = (b: Box) => { const m = 7 * px; c.beginPath(); c.rect(b[0] - m, b[1] - m, b[2] - b[0] + m * 2, b[3] - b[1] + m * 2); c.setLineDash([8 * px, 6 * px]); frame(); c.setLineDash([]); };
+    if (this.inner) dashed(this.around(d.items.filter((i) => i.g === this.inner)));
     if (s.type === "items") {
       const l = d.items.filter((i) => s.ids!.includes(i.id)); if (!l.length) return;
       for (const i of l) { const z = itemSize(i); c.save(); c.translate(i.x, i.y); c.rotate(i.rot); c.beginPath(); c.rect((-z.w / 2) * i.s, (-z.h / 2) * i.s, z.w * i.s, z.h * i.s); frame(); c.restore(); }
-      const b = this.around(l), m = 7 * px; c.beginPath(); c.rect(b[0] - m, b[1] - m, b[2] - b[0] + m * 2, b[3] - b[1] + m * 2); c.setLineDash([8 * px, 6 * px]); frame(); c.setLineDash([]);
+      const b = this.around(l); dashed(b); if (this.g.k === "spin" || this.g.k === "grow") return;
+      const hw = (b[2] - b[0]) / 2, hh = (b[3] - b[1]) / 2, x = b[0] + hw, y = b[1] - 37 * px; c.beginPath(); c.moveTo(x, b[1] - 7 * px); c.lineTo(x, y); frame(); knob(x, y, true); knob(b[2] + this.gap(hw), b[3] + this.gap(hh), false);
     } else if (s.type === "item") {
       const i = d.items.find((x) => x.id === s.id), q = i && prop(i.def); if (!i || !q) return;
       const z = itemSize(i), hw = (z.w / 2) * i.s, hh = (z.h / 2) * i.s;
       c.save(); c.translate(i.x, i.y); c.rotate(i.rot);
       c.beginPath(); c.rect(-hw, -hh, hw * 2, hh * 2); c.moveTo(0, -hh); c.lineTo(0, -hh - 30 * px); frame();
-      const knob = (x: number, y: number, round: boolean) => { c.beginPath(); round ? c.arc(x, y, 9 * px, 0, 7) : c.rect(x - 8 * px, y - 8 * px, 16 * px, 16 * px); c.fillStyle = "#ffd15c"; c.fill(); c.strokeStyle = "#12292f"; c.lineWidth = 2 * px; c.stroke(); };
       knob(0, -hh - 30 * px, true); knob(hw + this.gap(hw), hh + this.gap(hh), false); c.restore();
     } else if (s.type === "route") {
       const o = d.routes?.find((x) => x.id === s.id); if (!o) return;

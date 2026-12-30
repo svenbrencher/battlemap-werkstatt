@@ -1,7 +1,8 @@
 import { cellPoly, gridPath, worldSize } from "./grid";
 import { noise } from "./noise";
 import { grab, release } from "./pool";
-import { paintSkin, prop, sprite } from "./props";
+import { longShadow, paintSkin, prop, sprite } from "./props";
+import { applySun, castOf, smear, type Cast } from "./sun";
 import { drawWays } from "./ways";
 import { drawScaleBar, drawText, isText, itemSize, REACH, regionPath, renderRegion } from "./region";
 import { area } from "./rooms";
@@ -121,7 +122,7 @@ export function renderGround(doc: MapDoc, x0: number, y0: number, n: number, ppc
       inv.globalCompositeOperation = "destination-out"; inv.drawImage(mask, 0, 0);
       mc.globalCompositeOperation = "source-in"; paint(mc, T.id);
       mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalCompositeOperation = "source-atop";
-      mc.shadowColor = T.sunk; mc.shadowBlur = 0.34 * ppc; mc.shadowOffsetX = mc.shadowOffsetY = 0.09 * ppc;
+      mc.shadowColor = T.sunk; mc.shadowBlur = 0.34 * ppc; { const s = castOf(doc), k = (0.127 * Math.max(0.7, Math.min(2.5, s.len)) * ppc) / (s.len || 1); mc.shadowOffsetX = s.dx * k; mc.shadowOffsetY = s.dy * k; }
       mc.drawImage(tmp, 0, 0); mc.shadowColor = "transparent"; mc.shadowBlur = mc.shadowOffsetX = mc.shadowOffsetY = 0;
     } else { mc.globalCompositeOperation = "source-in"; paint(mc, T.id); }
     o.drawImage(mask, -m, -m);
@@ -186,7 +187,7 @@ function runPath(runs: ReturnType<typeof wallRuns>, style: WallStyle, ext: numbe
 
 /** leaf: Türblätter mitzeichnen. Ohne sie bleibt der offene Rahmen, wenn Foundry das Blatt selbst bewegt. */
 /** raw: ohne Stil und Schatten, als Vorlage für einen Bogen. */
-export interface WallView { secret: boolean; leaf?: boolean; raw?: boolean }
+export interface WallView { secret: boolean; leaf?: boolean; raw?: boolean; cast?: Cast }
 type Runs = ReturnType<typeof wallRuns>;
 const hash = (x: number, y: number) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
 
@@ -237,6 +238,15 @@ function fillPattern(c: C, levels: { img: HTMLCanvasElement }[]): CanvasPattern 
 }
 const STAMPED: WallStyle[] = ["ruin", "drystone", "palisade", "fence", "iron"];
 
+/** Lange Wandschatten: einmal deckend zeichnen, in die Länge ziehen, dann als Ganzes durchscheinend auflegen. */
+let sheet: HTMLCanvasElement | null = null;
+function longWalls(c: C, s: Cast, tall: number, draw: (q: C) => void) {
+  const m = c.getTransform(), W = c.canvas.width, H = c.canvas.height, f = Math.min(0.5, 1600 / Math.max(W, H)), cw = Math.ceil(W * f), ch = Math.ceil(H * f), cv = (sheet ??= document.createElement("canvas")); if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+  const q = cv.getContext("2d")!; q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = "source-over"; q.clearRect(0, 0, cw, ch); q.setTransform(m.a * f, 0, 0, m.d * f, m.e * f, m.f * f); q.strokeStyle = q.fillStyle = "#000"; draw(q);
+  smear(q, s.dx * tall * m.a * f, s.dy * tall * m.d * f); q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = "source-in"; q.fillStyle = "#0e0a10"; q.fillRect(0, 0, cv.width, cv.height);
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingQuality = "high"; c.globalAlpha = 0.36 * s.a; c.drawImage(cv, 0, 0, cv.width / f, cv.height / f); c.restore();
+}
+
 export function drawWalls(c: C, walls: Wall[], doors: Door[], opt: WallView) {
   const posed = doors.map((d) => ({ d, p: doorPose(d, walls) })).filter((x): x is { d: Door; p: DoorPose } => !!x.p);
   // Auf der Karte für die Spielenden sieht eine Geheimtür aus wie durchgehende Wand.
@@ -254,11 +264,13 @@ export function drawWalls(c: C, walls: Wall[], doors: Door[], opt: WallView) {
     const skinOf = (s: WallStyle) => (opt.raw ? undefined : wallSkin(s)), all = groups.flatMap((g) => g.runs), strips = groups.flatMap((g) => { const skin = g.any && !organic(g.s.id) ? skinOf(g.s.id) : undefined; return skin ? [{ s: g.s, runs: g.runs, skin }] : []; }), bare = (g: { s: WallDef; any: boolean }) => g.any && !strips.some((x) => x.s === g.s);
     const lines = groups.filter((g) => bare(g) && !STAMPED.includes(g.s.id)), stamped = groups.filter((g) => bare(g) && STAMPED.includes(g.s.id)).map((g) => ({ s: g.s, p: pieces(g.runs, g.s) }));
     // Die Höhe zeigt sich am Schatten
-    if (!opt.raw) { c.save(); c.translate(low ? 0.045 : 0.1, low ? 0.055 : 0.12); c.strokeStyle = c.fillStyle = "rgba(14,10,16,.32)";
-    for (const g of lines) { pen(g.s.id); c.lineWidth = g.s.w * k + 0.08; c.stroke(g.path); }
-    for (const { p } of stamped) { c.fill(p.body); c.fill(p.alt); if (p.rail) { c.lineWidth = 0.08; c.stroke(p.rail); } }
-    for (const x of strips) drawStrips(c, x.runs, x.s.id, x.skin, x.s.w, k, "shadow", all);
-    c.restore(); }
+    const outline = (q: C, mode: "shadow" | "full") => {
+      for (const g of lines) { q.lineCap = organic(g.s.id) ? "round" : "butt"; q.lineJoin = organic(g.s.id) ? "round" : "miter"; q.miterLimit = 4; q.lineWidth = g.s.w * k + 0.08; q.stroke(g.path); }
+      for (const { p } of stamped) { q.fill(p.body); q.fill(p.alt); if (p.rail) { q.lineWidth = 0.08; q.stroke(p.rail); } }
+      for (const x of strips) drawStrips(q, x.runs, x.s.id, x.skin, x.s.w, k, mode, all);
+    };
+    if (!opt.raw && opt.cast?.swept) { if (groups.some((g) => g.any)) longWalls(c, opt.cast, low ? 0.071 : 0.156, (q) => outline(q, "full")); }
+    else if (!opt.raw) { c.save(); c.translate(low ? 0.045 : 0.1, low ? 0.055 : 0.12); c.strokeStyle = c.fillStyle = "rgba(14,10,16,.32)"; outline(c, "shadow"); c.restore(); }
     for (const g of lines) { pen(g.s.id); c.strokeStyle = skinOf(g.s.id)?.edge ?? g.s.line; c.lineWidth = g.s.w * k + 0.08; c.stroke(g.path); }
     for (const g of lines) {
       pen(g.s.id); c.lineWidth = g.s.w * k;
@@ -338,24 +350,33 @@ export function leaf(c: C, kind: Door["kind"], len: number, raw = false) {
   c.fillStyle = "#4b4f54"; for (const q of [0.18, 0.72]) c.fillRect(0.05 + (len - 0.12) * q, -0.075, 0.05, 0.15);
   c.fillStyle = "#dcae45"; c.beginPath(); c.arc(len - 0.17, 0, 0.035, 0, 7); c.fill();
 }
+/** Farbstimmung und Tageszeit einer Karte. dim: Helligkeit einrechnen. */
+export type Mood = Pick<MapDoc, "sun"> & { style?: MapStyle; dim?: boolean };
 /** Türblatt als freigestelltes Bild, genau so lang wie das Wandstück. Die Angel liegt links. */
-export function renderLeaf(kind: Door["kind"], len: number, ppc: number, style?: MapStyle): HTMLCanvasElement {
+export function renderLeaf(kind: Door["kind"], len: number, ppc: number, look: Mood = {}): HTMLCanvasElement {
   const cv = document.createElement("canvas"), W = (cv.width = Math.round(len * ppc)), H = (cv.height = Math.round(0.3 * ppc)), c = cv.getContext("2d")!;
   const put = () => { c.setTransform(W / len, 0, 0, ppc, 0, H / 2); leaf(c, kind, len); c.setTransform(1, 0, 0, 1, 0, 0); };
-  put(); if (style && style !== "paint") { const alpha = document.createElement("canvas"); alpha.width = W; alpha.height = H; alpha.getContext("2d")!.drawImage(cv, 0, 0); applyStyle(c, style, W, H); c.globalCompositeOperation = "destination-in"; c.drawImage(alpha, 0, 0); }
+  put(); if ((look.style && look.style !== "paint") || look.sun) { const alpha = document.createElement("canvas"); alpha.width = W; alpha.height = H; alpha.getContext("2d")!.drawImage(cv, 0, 0); applyStyle(c, look.style, W, H); applySun(c, look, W, H, look.dim); c.globalCompositeOperation = "destination-in"; c.drawImage(alpha, 0, 0); }
   return cv;
 }
 
 /* ---------- Elemente ---------- */
 
-export function drawItem(c: C, it: Item, ppc: number, label = true) {
+/** Schattenrichtung aus Sicht eines gedrehten oder gespiegelten Elements. */
+function local(it: Pick<Item, "rot" | "flip">, s: Cast, tall: number): [number, number] {
+  const c = Math.cos(it.rot), n = Math.sin(it.rot), x = (s.dx * c + s.dy * n) * tall, y = (-s.dx * n + s.dy * c) * tall; return [it.flip ? -x : x, y];
+}
+export function drawItem(c: C, it: Item, ppc: number, label = true, cast?: Cast) {
   if (isText(it)) { drawText(c, it); return; }
   const d = prop(it.def);
   if (!d) return;
   const s = sprite(d, ppc * it.s), put = (img: HTMLCanvasElement, dx: number, dy: number) => {
     c.save(); c.translate(it.x + dx, it.y + dy); c.rotate(it.rot); c.scale(it.s * (it.flip ? -1 : 1), it.s); c.drawImage(img, -s.w / 2, -s.h / 2, s.w, s.h); c.restore();
   };
-  if (s.shadow) { c.globalAlpha = 0.3; put(s.shadow, d.tall * 0.8 * it.s, d.tall * it.s); c.globalAlpha = 1; }
+  if (cast?.swept) {
+    const [x, y] = local(it, cast, d.tall * 1.28), l = longShadow(d, ppc * it.s, x, y);
+    if (l) { c.save(); c.translate(it.x, it.y); c.rotate(it.rot); c.scale(it.s * (it.flip ? -1 : 1), it.s); c.globalAlpha = 0.34 * cast.a; c.drawImage(l.img, -l.w / 2, -l.h / 2, l.w, l.h); c.restore(); }
+  } else if (s.shadow) { c.globalAlpha = 0.3; put(s.shadow, d.tall * 0.8 * it.s, d.tall * it.s); c.globalAlpha = 1; }
   put(s.img, 0, 0);
   if (label) drawLabel(c, it);
 }
@@ -383,7 +404,7 @@ export function applyStyle(c: C, style: MapStyle | undefined, w: number, h: numb
   c.save(); for (const [op, col] of s.steps) { c.globalCompositeOperation = op; c.fillStyle = col; c.fillRect(0, 0, w, h); } c.restore();
 }
 
-export interface SceneOptions { grid: boolean; secret: boolean; static: boolean; objects: boolean; creatures: boolean; leaf?: boolean }
+export interface SceneOptions { grid: boolean; secret: boolean; static: boolean; objects: boolean; creatures: boolean; leaf?: boolean; dim?: boolean }
 
 /** Alles über dem Untergrund, in Weltkoordinaten. */
 export function drawScene(c: C, doc: MapDoc, o: SceneOptions, view: Box, ppc: number) {
@@ -392,7 +413,7 @@ export function drawScene(c: C, doc: MapDoc, o: SceneOptions, view: Box, ppc: nu
     c.lineCap = "butt"; c.strokeStyle = "rgba(250,246,230,.16)"; c.lineWidth = Math.max(0.045, 2.4 / ppc); c.stroke(g);
     c.strokeStyle = "rgba(18,14,20,.42)"; c.lineWidth = Math.max(0.018, 1 / ppc); c.stroke(g);
   }
-  const seen = (i: Item) => { const d = itemSize(i), r = Math.hypot(Math.max(d.w, (i.label?.length ?? 0) * 0.2), d.h) * i.s * 0.6 + 0.6; return hits([i.x - r, i.y - r, i.x + r, i.y + r], view); };
+  const cast = castOf(doc), seen = (i: Item) => { const d = itemSize(i), r = Math.hypot(Math.max(d.w, (i.label?.length ?? 0) * 0.2), d.h) * i.s * 0.6 + 0.6 + cast.len * 0.25 * i.s; return hits([i.x - r, i.y - r, i.x + r, i.y + r], view); };
   // Straßen und Schrift folgen ihrer Ebene, auch im Export: So entsteht eine Karte ohne Namen für die Spielenden
   const names = layerState(doc, "labels").visible;
   if (layerState(doc, "routes").visible) {
@@ -400,22 +421,28 @@ export function drawScene(c: C, doc: MapDoc, o: SceneOptions, view: Box, ppc: nu
     if (doc.routes?.length) drawWays(c, doc.routes, view, layerState(doc, "ground").visible);
   }
   if (o.static) {
-    drawWalls(c, doc.walls, doc.doors, { secret: o.secret, leaf: o.leaf }); for (const i of doc.items) if (i.layer === "static" && !isText(i) && seen(i)) drawItem(c, i, ppc, !doc.region);
+    drawWalls(c, doc.walls, doc.doors, { secret: o.secret, leaf: o.leaf, cast }); for (const i of doc.items) if (i.layer === "static" && !isText(i) && seen(i)) drawItem(c, i, ppc, !doc.region, cast);
     if (doc.region?.bar) drawScaleBar(c, doc);
   }
   if (names) for (const i of doc.items) if (seen(i)) { if (isText(i)) drawItem(c, i, ppc); else if (doc.region && o.static && i.layer === "static") drawLabel(c, i); }
-  if (o.objects) for (const i of doc.items) if (i.layer === "objects" && seen(i)) drawItem(c, i, ppc);
+  if (o.objects) for (const i of doc.items) if (i.layer === "objects" && seen(i)) drawItem(c, i, ppc, true, cast);
   // Kreaturen bleiben ungefärbt, damit sie in jedem Stil gut zu erkennen sind
   const { w, h } = worldSize(doc.grid); applyStyle(c, doc.style, w, h);
-  if (o.creatures) for (const i of doc.items) if (i.layer === "creatures" && seen(i)) drawItem(c, i, ppc);
+  if (o.creatures) for (const i of doc.items) if (i.layer === "creatures" && seen(i)) drawItem(c, i, ppc, true, cast);
+  applySun(c, doc, w, h, o.dim);
 }
 
-/** Einzelnes Element als freigestelltes Bild, für bewegliche Tiles. Der Schatten liegt ringsum, damit er beim Drehen stimmt. */
-export function renderProp(id: string, ppc: number, style?: MapStyle): HTMLCanvasElement {
-  const d = prop(id)!, s = sprite(d, ppc), cv = document.createElement("canvas"), W = (cv.width = s.img.width), H = (cv.height = s.img.height), c = cv.getContext("2d")!;
-  c.drawImage(s.img, 0, 0); applyStyle(c, style, W, H); c.globalCompositeOperation = "destination-in"; c.drawImage(s.img, 0, 0);
-  if (s.shadow) { c.globalCompositeOperation = "destination-over"; const r = (0.06 * W) / s.w; c.globalAlpha = 0.07; for (let i = 0; i < 8; i++) c.drawImage(s.shadow, Math.cos(i * 0.785) * r, Math.sin(i * 0.785) * r); }
-  return cv;
+/**
+ * Einzelnes Element als freigestelltes Bild, für bewegliche Tiles. Ohne Tageszeit liegt der Schatten ringsum, damit er beim
+ * Drehen stimmt. Mit Tageszeit fällt er in die Richtung der Karte, dafür braucht jede Drehung ihr eigenes Bild.
+ */
+export function renderProp(id: string, ppc: number, look: Mood = {}, pose: Pick<Item, "rot" | "flip"> = { rot: 0, flip: false }): { cv: HTMLCanvasElement; w: number; h: number } {
+  const d = prop(id)!, s = sprite(d, ppc), k = s.img.width / s.w, cast = castOf(look), l = cast.swept ? longShadow(d, ppc, ...local(pose, cast, d.tall * 1.28)) : null, w = l?.w ?? s.w, h = l?.h ?? s.h;
+  const cv = document.createElement("canvas"), W = (cv.width = Math.round(w * k)), H = (cv.height = Math.round(h * k)), c = cv.getContext("2d")!, x = (W - s.img.width) / 2, y = (H - s.img.height) / 2;
+  c.drawImage(s.img, x, y); applyStyle(c, look.style, W, H); applySun(c, look, W, H, look.dim); c.globalCompositeOperation = "destination-in"; c.drawImage(s.img, x, y); c.globalCompositeOperation = "destination-over";
+  if (l) { c.globalAlpha = 0.34 * cast.a; c.drawImage(l.img, 0, 0, W, H); }
+  else if (s.shadow) { const r = (0.06 * W) / s.w; c.globalAlpha = 0.07; for (let i = 0; i < 8; i++) c.drawImage(s.shadow, Math.cos(i * 0.785) * r, Math.sin(i * 0.785) * r); }
+  return { cv, w, h };
 }
 
 /** Ganze Karte in ein Bild. Der Untergrund entsteht kachelweise, das schont den Speicher auf dem iPhone. */

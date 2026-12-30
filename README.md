@@ -23,9 +23,13 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 | ⌘G, ⇧⌘G | gruppieren, Gruppe auflösen |
 | Bild auf, Bild ab, Pos1, Ende | eine Stufe nach vorn oder hinten, ganz nach vorn oder hinten |
 
-Eine Stufe in der Reihenfolge springt über das nächste Element, das die Auswahl berührt. Lampen und Feuer bringen beim Setzen ihr Licht mit; es wandert mit dem Element und verschwindet mit ihm.
+Eine Stufe in der Reihenfolge springt über das nächste Element, das die Auswahl berührt. Ein Doppeltipp auf ein Element einer Gruppe öffnet sie: Dann bearbeitest Du es einzeln, ein Tipp daneben oder Esc schließt sie wieder. An den Griffen einer Gruppe drehst und skalierst Du alle Teile gemeinsam.
 
-Unter *Ebenen* stellst Du ein, wie weich Geländearten ineinander übergehen.
+Im Werkzeug *Licht* stellt ein Regler die Tageszeit ein. Sie bestimmt Helligkeit, Sättigung, Einfärbung sowie Länge und Richtung der Schatten; jeden Wert kannst Du von Hand ändern. Beim Export wählst Du, ob die Dunkelheit ins Bild kommt oder Foundry die Szene abdunkelt.
+
+Lampen und Feuer bringen beim Setzen ihr Licht mit; es wandert mit dem Element und verschwindet mit ihm.
+
+Unter *Ansicht* stellst Du ein, wie weich Geländearten ineinander übergehen.
 
 Karten liegen im Browser des jeweiligen Geräts. Andere Geräte bekommen sie über den Geräte-Sync oder als Kartendatei (*Exportieren → Kartendatei sichern*).
 
@@ -37,7 +41,7 @@ Die Vorlagen Küstenreich, Binnenreich und Nordland legen Karten mit eigenen Wer
 - **Wege:** Flüsse, Straßen, Pfade, Grenzen und Seewege. Flüsse zeichnest Du von der Quelle zur Mündung. An Orten rasten die Enden ein, Straßen und Pfade auch aneinander. Wo sie sich treffen, entsteht eine Kreuzung. Über einen Fluss führt eine Straße als Brücke, ein Pfad als Furt. Tippe den Übergang an, um das zu ändern.
 - **Orte:** Symbole von Dorf bis Steinkreis. Den Namen trägst Du in der Leiste am ausgewählten Ort ein.
 - **Namen:** freie Schrift für Titel, Reiche, Landschaften und Gewässer, auf Wunsch gewürfelt.
-- **Messen:** Strecke und Reisezeit zu Fuß, mit Reittier, Kutsche, Segelschiff, Ruderboot, Luftschiff oder Greif. Die Werte folgen der Tabelle „5e Travel Speeds“. Den Maßstab stellst Du unter Ebenen ein.
+- **Messen:** Strecke und Reisezeit zu Fuß, mit Reittier, Kutsche, Segelschiff, Ruderboot, Luftschiff oder Greif. Die Werte folgen der Tabelle „5e Travel Speeds“. Den Maßstab stellst Du unter *Ansicht* ein.
 
 Beschriftungen und Straßen haben eigene Ebenen. Was ausgeblendet ist, fehlt auch im Export: So entsteht eine Karte ohne Namen für die Spielenden.
 
@@ -68,7 +72,7 @@ Das Auswahlfeld links wechselt zwischen Überblick, vorgegebenen Ablagen, eigene
 
 ## Stile
 
-Ein Stil gibt Elementen, Böden, Wänden und Türen einen anderen Look, etwa als 3D-Rendering oder Buntstiftskizze. Er gilt für die ganze App: Startbildschirm (*Stil*), *Ebenen* oder Bibliothek öffnen denselben Schalter. Was im gewählten Stil noch kein Bild hat, erscheint im Standard und trägt in der Auswahl ein Ausrufezeichen. Die Ablage *Ohne Bild in „…“* sammelt fehlende Elemente und Böden.
+Ein Stil gibt Elementen, Böden, Wänden und Türen einen anderen Look, etwa als 3D-Rendering oder Buntstiftskizze. Er gilt für die ganze App: Startbildschirm (*Stil*), *Ansicht* oder Bibliothek öffnen denselben Schalter. Was im gewählten Stil noch kein Bild hat, erscheint im Standard und trägt in der Auswahl ein Ausrufezeichen. Die Ablage *Ohne Bild in „…“* sammelt fehlende Elemente und Böden.
 
 1. *Spritesheets ausgeben*: Stil und Umfang wählen, Bögen sichern, *Prompt kopieren*. Der Prompt gilt für alle Bögen. Nur Kartensymbole in Vorderansicht bekommen einen eigenen.
 2. Mehrere Bögen zusammen in Gemini hochladen, etwa drei auf einmal, und den Prompt einfügen. Seitenverhältnis 4:3.
@@ -78,7 +82,7 @@ Bodenmuster schneidet die Werkstatt aus und macht sie wieder nahtlos. Wandstreif
 
 Der Stil-Prompt beschreibt nur Material, Farbe und Zeichenweise. Ein Referenzbild hilft, spätere Bögen im selben Look zu halten. Stile und Bilder gehen mit durch den Geräte-Sync, die Auswahl des Stils bleibt je Gerät. Die Wälder, Berge, Straßen und Küstenlinien der Regionalkarten sowie Geheimtüren haben keine Stile. Kartendateien enthalten keine Stilbilder.
 
-Die *Farbstimmung* unter *Ebenen* (Pergament, Mondnacht, Düster) färbt dagegen eine einzelne Karte ein.
+Die *Farbstimmung* unter *Ansicht* (Pergament, Mondnacht, Düster) färbt dagegen eine einzelne Karte ein.
 
 ## Karte nach Foundry bringen
 
@@ -115,6 +119,7 @@ npm run build
 | `src/ways.ts` | Kreuzungen, Brücken und Furten |
 | `src/travel.ts` | Reisearten und Reisezeiten |
 | `src/rooms.ts` | findet den Raum um einen Punkt |
+| `src/sun.ts` | Tageszeit: Farbfilter und Schattenwurf |
 | `src/lights.ts` | Lichtarten, Vorschau der Beleuchtung |
 | `src/foundry.ts`, `src/exporting.ts` | Szenendaten und Foundry-Paket |
 | `src/macro.ts` | Makro, das in Foundry läuft |

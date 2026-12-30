@@ -61,6 +61,9 @@ export interface Region { per: number; unit: "km" | "mi"; bar: boolean }
 
 export type MapStyle = "paint" | "parchment" | "moon" | "grim";
 
+/** Tageszeit in Stunden, 0 bis 24. Alle weiteren Werte ersetzen die Vorgabe der Uhrzeit. */
+export interface Sun { t: number; bright?: number; sat?: number; tint?: string; mix?: number; len?: number; dir?: number }
+
 export interface MapDoc {
   version: 1;
   id: string; name: string; preset: string; created: number; updated: number;
@@ -77,6 +80,7 @@ export interface MapDoc {
   lights?: Light[];
   /** Dunkelheit der Szene, 0 bis 1. */
   dark?: number;
+  sun?: Sun;
   /** Weiche der Übergänge zwischen Böden, 0 bis 2. Fehlt: Battlemaps 0, Regionalkarten 1. */
   soft?: number;
   layers: Record<BaseLayer, LayerState> & Partial<Record<"routes" | "labels", LayerState>>;
