@@ -1,10 +1,11 @@
 import { cellAt, cellPoly, worldSize } from "./grid";
 import { noise, rng } from "./noise";
+import { blendInto, SOFT } from "./blend";
 import { grab, release } from "./pool";
 import { prop } from "./props";
 import { contains } from "./rooms";
 import { pattern, REGION_TERRAINS, type Glyph } from "./textures";
-import type { GroundOp, Item, MapDoc, Pt, Region, Route, RouteKind, TerrainId } from "./types";
+import { softOf, type GroundOp, type Item, type MapDoc, type Pt, type Region, type Route, type RouteKind, type TerrainId } from "./types";
 
 /*
  * Regionalkarten. Gespeichert wird nur, was gemalt wurde. Küstenlinien, Bäume und Berge entstehen beim
@@ -183,9 +184,9 @@ function placeGlyphs(doc: MapDoc, view: Box, ops: GroundOp[]): { x: number; y: n
 
 /* ---------- Eine Kachel zeichnen ---------- */
 
-const MARGIN = 1;
 export function renderRegion(doc: MapDoc, x0: number, y0: number, n: number, ppc: number, out: HTMLCanvasElement, path: (op: GroundOp) => { path: Path2D; box: Box }) {
-  const size = Math.round((n + MARGIN * 2) * ppc), m = Math.round(MARGIN * ppc), view: Box = [x0 - MARGIN, y0 - MARGIN, x0 + n + MARGIN, y0 + n + MARGIN];
+  // Der Rand muss so breit sein wie der Verlauf, sonst sieht man die Nähte der Kacheln
+  const MARGIN = softOf(doc) === 2 ? 2 : 1, size = Math.round((n + MARGIN * 2) * ppc), m = Math.round(MARGIN * ppc), view: Box = [x0 - MARGIN, y0 - MARGIN, x0 + n + MARGIN, y0 + n + MARGIN];
   out.width = out.height = Math.round(n * ppc); const o = out.getContext("2d")!;
   const world = (c: C) => c.setTransform(ppc, 0, 0, ppc, (MARGIN - x0) * ppc, (MARGIN - y0) * ppc), flat = (c: C) => c.setTransform(1, 0, 0, 1, 0, 0);
   const near = doc.ground.map((op) => ({ op, ...path(op) })).filter(({ box: b }) => b[0] < view[2] && b[2] > view[0] && b[1] < view[3] && b[3] > view[1]);
@@ -203,7 +204,7 @@ export function renderRegion(doc: MapDoc, x0: number, y0: number, n: number, ppc
   lc.globalCompositeOperation = "destination-out"; for (const r of doc.routes ?? []) if (r.kind === "river") { const b = routeBox(r); if (b[0] < view[2] && b[2] > view[0] && b[1] < view[3] && b[3] > view[1]) lc.fill(riverBed(r)); }
   flat(lc);
 
-  const tmp = grab(size), tc = tmp.getContext("2d")!, tint = (src: HTMLCanvasElement, col: string | CanvasPattern, inWorld = false) => { flat(tc); tc.globalCompositeOperation = "copy"; tc.drawImage(src, 0, 0); tc.globalCompositeOperation = "source-in"; tc.fillStyle = col; if (inWorld) { world(tc); tc.fillRect(view[0], view[1], n + 2, n + 2); flat(tc); } else tc.fillRect(0, 0, size, size); };
+  const tmp = grab(size), tc = tmp.getContext("2d")!, tint = (src: HTMLCanvasElement, col: string) => { flat(tc); tc.globalCompositeOperation = "copy"; tc.drawImage(src, 0, 0); tc.globalCompositeOperation = "source-in"; tc.fillStyle = col; tc.fillRect(0, 0, size, size); };
   const spread = (c: C, r: number, k: number) => { for (let i = 0; i < k; i++) c.drawImage(tmp, Math.cos((i / k) * 6.2832) * r * ppc, Math.sin((i / k) * 6.2832) * r * ppc); };
 
   // Meer mit Uferlinien: Das Land wird mehrmals vergrößert und eingefärbt übereinandergelegt
@@ -221,15 +222,9 @@ export function renderRegion(doc: MapDoc, x0: number, y0: number, n: number, ppc
   if (wet) { tint(land, "#33434a"); spread(sc, 0.036, 12); o.drawImage(shore, -m, -m); }
 
   // Land: erst jede Art etwas überstehend, damit am Ufer nichts durchscheint, dann mit weichen Übergängen
-  sc.clearRect(0, 0, size, size); world(sc); sc.fillStyle = pattern(sc, ground, ppc); sc.fillRect(view[0], view[1], n + 2, n + 2); flat(sc);
+  flat(sc); sc.clearRect(0, 0, size, size); world(sc); sc.fillStyle = pattern(sc, ground, ppc); sc.fillRect(view[0], view[1], n + MARGIN * 2, n + MARGIN * 2); flat(sc);
   const order = REGION_TERRAINS.filter((t) => masks.has(t.id));
-  for (const T of order) { tint(masks.get(T.id)!, pattern(tc, T.id, ppc), true); spread(sc, 0.34, 8); sc.drawImage(tmp, 0, 0); }
-  const small = document.createElement("canvas"); small.width = small.height = Math.max(8, Math.round((n + MARGIN * 2) * 7)); const mc = small.getContext("2d")!;
-  mc.imageSmoothingQuality = "high";
-  for (const T of order) {
-    mc.clearRect(0, 0, small.width, small.width); mc.drawImage(masks.get(T.id)!, 0, 0, small.width, small.width);
-    flat(tc); tc.globalCompositeOperation = "copy"; tc.imageSmoothingQuality = "high"; tc.drawImage(small, 0, 0, size, size); tc.globalCompositeOperation = "source-in"; world(tc); tc.fillStyle = pattern(tc, T.id, ppc); tc.fillRect(view[0], view[1], n + 2, n + 2); flat(tc); sc.drawImage(tmp, 0, 0);
-  }
+  blendInto(sc, order, masks, size, ppc, view[0], view[1], SOFT.region[softOf(doc)]);
   sc.globalCompositeOperation = "destination-in"; sc.drawImage(land, 0, 0); o.drawImage(shore, -m, -m);
   release(land, tmp, shore, ...masks.values());
 

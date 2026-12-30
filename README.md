@@ -15,10 +15,17 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 | Gerade gesetztes Element noch einmal antippen | wählt es aus, statt ein zweites zu setzen |
 | Zwei Finger | verschieben und zoomen |
 | Kurz mit zwei / drei Fingern tippen | rückgängig / wiederholen |
+| *Auswahl → Mehrere*, dann antippen oder Rahmen ziehen | wählt mehrere Elemente, am Mac auch mit gedrückter Umschalttaste |
 | Doppeltipp mit dem Bodenwerkzeug in einen Raum | der ganze Raum bekommt diesen Boden |
 | Apple Pencil bei Boden und Wänden | der Stift zeichnet, ein Finger verschiebt |
 | Leertaste oder rechte Maustaste + Ziehen | verschieben |
 | ⌘Z, ⇧⌘Z, ⌘D, R, Entf | rückgängig, wiederholen, duplizieren, drehen, löschen |
+| ⌘G, ⇧⌘G | gruppieren, Gruppe auflösen |
+| Bild auf, Bild ab, Pos1, Ende | eine Stufe nach vorn oder hinten, ganz nach vorn oder hinten |
+
+Eine Stufe in der Reihenfolge springt über das nächste Element, das die Auswahl berührt. Lampen und Feuer bringen beim Setzen ihr Licht mit; es wandert mit dem Element und verschwindet mit ihm.
+
+Unter *Ebenen* stellst Du ein, wie weich Geländearten ineinander übergehen.
 
 Karten liegen im Browser des jeweiligen Geräts. Andere Geräte bekommen sie über den Geräte-Sync oder als Kartendatei (*Exportieren → Kartendatei sichern*).
 
@@ -31,6 +38,8 @@ Die Vorlagen Küstenreich, Binnenreich und Nordland legen Karten mit eigenen Wer
 - **Orte:** Symbole von Dorf bis Steinkreis. Den Namen trägst Du in der Leiste am ausgewählten Ort ein.
 - **Namen:** freie Schrift für Titel, Reiche, Landschaften und Gewässer, auf Wunsch gewürfelt.
 - **Messen:** Strecke und Reisezeit zu Fuß. Den Maßstab stellst Du unter Ebenen ein.
+
+Beschriftungen und Straßen haben eigene Ebenen. Was ausgeblendet ist, fehlt auch im Export: So entsteht eine Karte ohne Namen für die Spielenden.
 
 In Foundry übernimmt die Szene den Maßstab. Symbole und Schrift sind Teil des Bildes, und die Sicht der Tokens ist ausgeschaltet.
 
@@ -45,13 +54,23 @@ In Foundry übernimmt die Szene den Maßstab. Symbole und Schrift sind Teil des 
 
 ## Eigene Elemente
 
-*Elemente → Eigene → Importieren* zerlegt ein Bild mit mehreren Objekten in einzelne Bibliothekselemente. Am besten klappt es mit einfarbig magentafarbenem Hintergrund; Weiß, Grau und Transparenz gehen auch. Den passenden Prompt baut der Dialog aus einer Objektliste. Gute Ergebnisse lieferte Gemini (Nano Banana 2) in Firefly mit neun Objekten pro Bild; Firefly Image 5 hielt die Draufsicht nicht ein. Stimmt die Anzahl der erkannten Elemente mit der Liste überein, übernimmt die Werkstatt die Namen in Leserichtung.
+*Elemente → Importieren* zerlegt ein Bild mit mehreren Objekten in einzelne Bibliothekselemente. Am besten klappt es mit einfarbig magentafarbenem Hintergrund; Weiß, Grau und Transparenz gehen auch. Den passenden Prompt baut der Dialog aus einer Objektliste. Gute Ergebnisse lieferte Gemini (Nano Banana 2) in Firefly mit neun Objekten pro Bild; Firefly Image 5 hielt die Draufsicht nicht ein. Stimmt die Anzahl der erkannten Elemente mit der Liste überein, übernimmt die Werkstatt die Namen in Leserichtung.
 
 Sets liegen wie Karten im Browser des Geräts. *Set bearbeiten → Set als Datei sichern* und *Datei öffnen* auf dem Startbildschirm bringen sie auf ein anderes Gerät. Kartendateien enthalten die eigenen Elemente, die auf der Karte liegen.
+
+### Ablagen und Tags
+
+Das Auswahlfeld links wechselt zwischen Überblick, vorgegebenen Ablagen, eigenen Ablagen und importierten Sets. Das Rastersymbol öffnet die ganze Bibliothek mit Suche und Sortierung. Unter *Aufräumen* verschiebst Du eigene Elemente in vorgegebene oder neue Ablagen, vergibst Tags, bearbeitest oder löschst sie. Eine eigene Ablage besteht, solange etwas darin liegt, und geht mit durch den Geräte-Sync.
+
+### Eigene Böden
+
+*Boden → Importieren* nimmt eine oder mehrere nahtlose Kacheln als PNG, JPG, WebP oder SVG. Du legst fest, wie viele Felder eine Kachel breit ist. Passen die Ränder vermutlich nicht zusammen, warnt der Dialog. Eigene Böden gibt es nur auf Battlemaps.
 
 ## Karte nach Foundry bringen
 
 „Export erzeugen“ liefert ein Foundry-Paket: eine Datei mit Kartenbild, einem Bild je Möbelart, Wänden, Türen, Lichtern und Dunkelheit. Das Makro aus dem Exportfenster richtest Du einmal in Foundry ein. Es lädt die Bilder hoch und legt die Szene an.
+
+Türen, Doppeltüren und Gitter bekommen ihr gezeichnetes Türblatt als Wandanimation mit. Beim Öffnen in Foundry schwingt es auf, ein Gitter versinkt. Im Kartenbild bleibt nur der Rahmen. Der Schalter „Türen in Foundry beweglich“ zeichnet sie stattdessen fest ins Bild.
 
 Foundry kennt keine Wandhöhe. Halbhohe Wände und Eisenzäune sperren dort nur die Bewegung, Blick, Licht und Ton gehen hindurch.
 
@@ -73,6 +92,8 @@ npm run build
 | `src/slice.ts` | Freistellen und Zerlegen von Sprite-Sheets, ohne DOM |
 | `src/sheet.ts`, `src/prompts.ts` | Import-Dialog und Firefly-Prompt |
 | `src/assets.ts`, `src/store.ts` | eigene Elemente, Favoriten, Speicher |
+| `src/library.ts`, `src/floors.ts` | Bibliothek mit Ablagen und Tags, Import von Bodenkacheln |
+| `src/blend.ts` | weiche Übergänge zwischen Böden |
 | `src/presets.ts` | Vorgaben und Beispielkarten |
 | `src/github.ts` | Abgleich mit dem Repo: Vergleich, Konflikte, GitHub-Aufrufe |
 | `src/sync.ts` | Geräte-Sync im Browser: Speicher, Auslöser, Dialog |
@@ -87,4 +108,4 @@ npm run build
 1. **Editor**: steht.
 2. **Bibliothek**: steht. Sprite-Sheet-Import, eigene Sets, Favoriten, Kartenstile, Prompt-Vorlage.
 3. **Prompts**: optional direkte Bilderzeugung aus der App.
-4. **Ausbau**: Licht, Wandhöhe, Zäune, Möbel als Foundry-Tiles, Geräte-Sync und Regionalkarten sind fertig.
+4. **Ausbau**: Licht, Wandhöhe, Zäune, Möbel als Foundry-Tiles, Geräte-Sync, Regionalkarten, Gruppen, Ablagen, Lampen, eigene Böden und bewegliche Türen sind fertig.

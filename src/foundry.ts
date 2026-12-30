@@ -1,6 +1,7 @@
 import { worldSize } from "./grid";
 import { lightKind, seeThrough } from "./lights";
 import { uid, type Door, type GridKind, type Light, type MapDoc, type Pt, type Wall } from "./types";
+import { moves } from "./render";
 import { cutSegment, doorPose, segments, type DoorPose } from "./walls";
 
 /*
@@ -13,13 +14,13 @@ const GRID_TYPE: Record<GridKind, number> = { none: 0, square: 1, hexR: 2, hexQ:
 
 export interface FoundryWall {
   _id: string; c: [number, number, number, number];
-  light: number; move: number; sight: number; sound: number; dir: number; door: number; ds: number; levels: string[];
+  light: number; move: number; sight: number; sound: number; dir: number; door: number; ds: number; levels: string[]; animation?: object; flags?: object;
 }
 
 /** Foundry kennt keine Wandhöhe. Halbhoch heißt dort: Bewegung gesperrt, Blick, Licht und Ton frei. */
 const OPEN = { light: 0, sight: 0, sound: 0 };
 
-export function foundryWalls(walls: Wall[], doors: Door[], ppc: number): FoundryWall[] {
+export function foundryWalls(walls: Wall[], doors: Door[], ppc: number, leaf?: (d: Door, len: number) => string | undefined): FoundryWall[] {
   const out: FoundryWall[] = [], seen = new Set<string>();
   const px = (p: Pt) => [Math.round(p[0] * ppc), Math.round(p[1] * ppc)];
   const add = (a: Pt, b: Pt, o: Partial<FoundryWall>) => {
@@ -36,11 +37,13 @@ export function foundryWalls(walls: Wall[], doors: Door[], ppc: number): Foundry
     if (d.kind === "arch") continue;
     const a: Pt = [p.x - p.ux * p.half, p.y - p.uy * p.half], b: Pt = [p.x + p.ux * p.half, p.y + p.uy * p.half];
     const ds = d.open ? 1 : 0;
+    // Foundry dreht das Türblatt um den ersten Endpunkt der Wand. textureGridSize sagt ihm, für welche Feldgröße das Bild gezeichnet ist.
+    const src = leaf?.(d, p.half * 2), swing: Partial<FoundryWall> = src ? { animation: { type: d.kind === "grate" ? "descend" : "swing", texture: src, direction: -1, double: d.kind === "double", duration: 600, flip: false, strength: 0.85 }, flags: { core: { textureGridSize: Math.round(ppc) } } } : {};
     // Ein Tor im Zaun versperrt den Weg, aber nicht den Blick
-    if (seeThrough(walls.find((w) => w.id === d.wall)!)) { add(a, b, { ...OPEN, ...(d.kind === "window" ? {} : { door: d.kind === "secret" ? 2 : 1, ds }) }); continue; }
+    if (seeThrough(walls.find((w) => w.id === d.wall)!)) { add(a, b, { ...OPEN, ...(d.kind === "window" ? {} : { door: d.kind === "secret" ? 2 : 1, ds, ...swing }) }); continue; }
     if (d.kind === "window") add(a, b, { light: 0, sight: 0 });
-    else if (d.kind === "grate") add(a, b, { light: 0, sight: 0, sound: 0, door: 1, ds });
-    else add(a, b, { door: d.kind === "secret" ? 2 : 1, ds });
+    else if (d.kind === "grate") add(a, b, { light: 0, sight: 0, sound: 0, door: 1, ds, ...swing });
+    else add(a, b, { door: d.kind === "secret" ? 2 : 1, ds, ...swing });
   }
   const cuts = posed.map((x) => x.p);
   // Bei deckungsgleichen Wänden gewinnt die, die mehr verdeckt
@@ -65,7 +68,7 @@ export function foundryTiles(tiles: TileSpec[], ppc: number) {
   }));
 }
 
-export function foundryScene(doc: MapDoc, ppc: number, imagePath: string, tiles: TileSpec[] = []) {
+export function foundryScene(doc: MapDoc, ppc: number, imagePath: string, tiles: TileSpec[] = [], leaf?: (d: Door, len: number) => string | undefined) {
   const { w, h } = worldSize(doc.grid);
   return {
     name: doc.name,
@@ -78,7 +81,7 @@ export function foundryScene(doc: MapDoc, ppc: number, imagePath: string, tiles:
     tokenVision: !doc.region,
     initialLevel: DEFAULT_LEVEL,
     levels: [{ _id: DEFAULT_LEVEL, name: "Ebene 1", elevation: { bottom: 0, top: 20 }, background: { src: imagePath, color: "#1b2328" } }],
-    walls: foundryWalls(doc.walls, doc.doors, ppc),
+    walls: foundryWalls(doc.walls, doc.doors, ppc, leaf && ((d, len) => (moves(d) ? leaf(d, len) : undefined))),
     lights: foundryLights(doc.lights ?? [], ppc),
     tiles: foundryTiles(tiles, ppc),
     environment: { darknessLevel: doc.dark ?? 0 },

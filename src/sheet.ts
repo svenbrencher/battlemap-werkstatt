@@ -1,8 +1,9 @@
-import { assets, removeAsset, saveAssets, type Asset } from "./assets";
+import { assets, layerFor, removeAsset, saveAssets, type Asset } from "./assets";
+import { catSelect, splitTags, usedOn } from "./library";
 import { CATEGORIES, PROPS, type Category } from "./props";
 import { sheetPrompt, THEMES } from "./prompts";
 import { castOf, cutout, extract, findBackdrop, segment, uncast, type Backdrop, type Edits, type Part, type Line, type Pixels, type Segments } from "./slice";
-import { listMaps } from "./store";
+import { isOwnFloor } from "./textures";
 import { uid } from "./types";
 import { deliver, dialog, h, icon, segmented, slug, toast } from "./ui";
 
@@ -15,10 +16,11 @@ const remember = () => { try { localStorage.setItem("prompt-2", JSON.stringify(m
 const lines = () => memo.text.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 16);
 
 const KEYS: [RegExp, Category, number][] = [
+  [/fackel/, "Lampen", 0.7], [/stehlampe|kronleuchter|laternenpfahl|kohlebecken|feuerschale/, "Lampen", 1], [/leuchter|laterne|lampe|lampion|kerze/, "Lampen", 0.6], [/leucht\w*pilz|leucht\w*kristall/, "Lampen", 1],
   [/amboss|feuer|topf|kessel|fass|kette/, "Gegenstände", 1],
   [/zelt/, "Gegenstände", 3], [/boot|kahn/, "Gegenstände", 3], [/kran/, "Bauteile", 3], [/ritual|kreis aus/, "Bauteile", 3], [/sarkophag|sarg|altar/, "Bauteile", 2], [/säule|grabstein|statue|wegweiser|ofen/, "Bauteile", 1],
   [/baum(?!stumpf)|stamm/, "Natur", 3], [/fels|busch|stumpf|pflanze|pilz|farn/, "Natur", 1], [/teppich|fell/, "Möbel", 2], [/lang\w* .*tisch|theke|tafel/, "Möbel", 3], [/tisch|werkbank|bank|regal|bett/, "Möbel", 2], [/stuhl|hocker/, "Möbel", 0.75], [/schrank|thron/, "Möbel", 1],
-  [/kiste|truhe|fass|sack|kessel|käfig|puppe|bottich|amboss|blasebalg|feuer|kiste|topf\b|haufen|schwein|ständer|stapel|rolle\b|netz/, "Gegenstände", 1], [/karren|wagen/, "Gegenstände", 2], [/leuchter|laterne|kugel|buch|bücher|urne|laute|mörser|schriftrolle|barren|schild|globus|rucksack|tau\b|anker|schwert/, "Gegenstände", 0.5],
+  [/kiste|truhe|fass|sack|kessel|käfig|puppe|bottich|amboss|blasebalg|feuer|kiste|topf\b|haufen|schwein|ständer|stapel|rolle\b|netz/, "Gegenstände", 1], [/karren|wagen/, "Gegenstände", 2], [/kugel|buch|bücher|urne|laute|mörser|schriftrolle|barren|schild|globus|rucksack|tau\b|anker|schwert/, "Gegenstände", 0.5],
 ];
 /** Schätzt Kategorie und Länge aus dem Namen; beides bleibt änderbar. */
 export function guess(name: string): { cat: Category; size: number } {
@@ -151,43 +153,50 @@ export function openImport(done: (set: string) => void) {
   }
 
   function stepName(list: Asset[], fresh: boolean, note: string, back: () => void) {
-    body.replaceChildren(...naming(list, fresh, note, async (l) => { await saveAssets(l); d.close(); toast(l.length === 1 ? "1 Element ist jetzt in Deiner Bibliothek." : `${l.length} Elemente sind jetzt in Deiner Bibliothek.`); done(l[0].set); }, h("button", { type: "button", onclick: back }, "Zurück")));
+    body.replaceChildren(...naming(list, fresh, note, async (l) => { await saveAssets(l); d.close(); toast(l.length === 1 ? "1 Element ist jetzt in Deiner Bibliothek." : `${l.length} Elemente sind jetzt in Deiner Bibliothek.`); done(l[0].set); }, true, h("button", { type: "button", onclick: back }, "Zurück")));
   }
   stepSource();
 }
 
 const SIZES = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
-function naming(list: Asset[], fresh: boolean, note: string, save: (l: Asset[]) => Promise<void>, ...more: HTMLElement[]): HTMLElement[] {
+function naming(list: Asset[], fresh: boolean, note: string, save: (l: Asset[]) => Promise<void>, titled = true, ...more: HTMLElement[]): HTMLElement[] {
   const draft = list.map((a) => ({ ...a })), gone = new Set<string>();
   const cards = draft.map((a) => {
-    let own = !fresh;
-    const long = () => Math.max(a.w, a.h), sizes = () => (SIZES.some((s) => Math.abs(s - long()) < 0.01) ? SIZES : [...SIZES, long()].sort((x, y) => x - y));
-    const fill = () => { cat.value = a.cat; size.replaceChildren(...sizes().map((s) => h("option", { value: String(s), selected: Math.abs(s - long()) < 0.01 }, `${String(Math.round(s * 100) / 100).replace(".", ",")}`))); };
+    let own = !fresh; const floor = isOwnFloor(a.id);
+    const long = () => (floor ? a.w : Math.max(a.w, a.h)), sizes = () => (SIZES.some((s) => Math.abs(s - long()) < 0.01) ? SIZES : [...SIZES, long()].sort((x, y) => x - y));
+    const fill = () => { if (cat.value !== a.cat) cat.value = a.cat; size.replaceChildren(...sizes().map((s) => h("option", { value: String(s), selected: Math.abs(s - long()) < 0.01 }, `${String(Math.round(s * 100) / 100).replace(".", ",")}`))); };
     const scale = (s: number) => { const k = s / long(); a.w *= k; a.h *= k; };
     const name = h("input", { type: "text", value: a.name, maxLength: 60, "aria-label": "Name", onchange: () => { a.name = name.value.trim() || a.name; name.value = a.name; if (!own) { const g = guess(a.name); a.cat = g.cat; scale(g.size); fill(); } } });
-    const cat = h("select", { "aria-label": "Kategorie", onchange: () => { a.cat = cat.value as Category; own = true; } }, CATEGORIES.map((c) => h("option", { value: c }, c)));
+    const cat = catSelect(a.cat, floor, (v) => { const { layer: _, ...o } = a, rest: Partial<Asset> = o; if (!CATEGORIES.includes(v) && !floor) rest.layer = layerFor(a); delete a.layer; Object.assign(a, rest, { cat: v }); own = true; });
     const size = h("select", { "aria-label": "Länge der längsten Seite", onchange: () => { scale(Number(size.value)); own = true; } });
     fill();
     const card: HTMLElement = h("li", null, h("img", { src: a.src, alt: "", draggable: false }), h("div", null, name, h("div", { class: "pair" }, cat, size)), h("button", { type: "button", class: "ico", "aria-label": `${a.name} entfernen`, onclick: () => { gone.has(a.id) ? gone.delete(a.id) : gone.add(a.id); card.classList.toggle("gone", gone.has(a.id)); } }, icon("trash")));
     return card;
   });
   const title = h("input", { type: "text", value: list[0].setName, maxLength: 60, onchange: () => { title.value = title.value.trim() || list[0].setName; } });
+  const tags = h("input", { type: "text", placeholder: "z. B. Taverne, Holz", autocapitalize: "off", maxLength: 200 });
   const go = h("button", { type: "button", class: "main", onclick: async () => {
-    const l = draft.filter((a) => !gone.has(a.id)).map((a) => ({ ...a, setName: title.value.trim() || a.setName }));
+    const l = draft.filter((a) => !gone.has(a.id)).map((a) => ({ ...a, ...(titled ? { setName: title.value.trim() || a.setName } : {}), ...(fresh && splitTags(tags.value).length ? { tags: splitTags(tags.value) } : {}) }));
     if (fresh && !l.length) { toast("Alle Elemente sind entfernt. Behalte mindestens eines."); return; }
     go.disabled = true;
     try { if (!fresh) for (const id of gone) await removeAsset(id); await save(l); } catch { go.disabled = false; toast("Speichern klappt nicht. Vielleicht ist der Speicher voll oder die Werkstatt in einem anderen Tab offen."); }
   } }, fresh ? "In die Bibliothek legen" : "Änderungen sichern");
-  return [h("label", { class: "field" }, h("span", null, "Name des Sets"), title), ...(note ? [h("p", { class: "hint" }, note)] : []), h("p", { class: "hint" }, "Die Zahl ist die Länge der längsten Seite in Feldern. Ein Feld entspricht 5 Fuß."), h("ul", { class: "names" }, cards), h("div", { class: "row" }, go, ...more)];
+  return [...(titled ? [h("label", { class: "field" }, h("span", null, "Name des Sets"), title)] : []), ...(fresh ? [h("label", { class: "field" }, h("span", null, "Tags für alle, mit Komma getrennt"), tags)] : []), ...(note ? [h("p", { class: "hint" }, note)] : []), h("p", { class: "hint" }, "Die Zahl ist die Länge der längsten Seite in Feldern. Ein Feld entspricht 5 Fuß."), h("ul", { class: "names" }, cards), h("div", { class: "row" }, go, ...more)];
+}
+
+/** Name, Ablage und Größe einzelner Elemente, quer über alle Sets. */
+export function openEdit(list: Asset[], done: () => void) {
+  const body = h("div", { class: "stack" }), d = dialog("Bearbeiten", body); d.classList.add("wide");
+  body.append(...naming(list, false, "", async (l) => { await saveAssets(l); d.close(); done(); }, false));
 }
 
 export function openSet(id: string, done: () => void) {
   const list = [...assets.values()].filter((a) => a.set === id); if (!list.length) return;
   const body = h("div", { class: "stack" }), d = dialog("Set bearbeiten", body); d.classList.add("wide");
-  body.append(...naming(list, false, "", async (l) => { await saveAssets(l); d.close(); done(); },
+  body.append(...naming(list, false, "", async (l) => { await saveAssets(l); d.close(); done(); }, true,
     h("button", { type: "button", onclick: () => deliver(new Blob([JSON.stringify({ kind: "battleset", assets: list })], { type: "application/json" }), `${slug(list[0].setName)}.battleset.json`) }, "Set als Datei sichern"),
     h("button", { type: "button", onclick: async () => {
-      const ids = new Set(list.map((a) => a.id)), used = (await listMaps().catch(() => [])).filter((m) => m.doc.items.some((i) => ids.has(i.def))).map((m) => `„${m.name}“`);
+      const ids = new Set(list.map((a) => a.id)), used = await usedOn([...ids]);
       const q = dialog("Set löschen", h("p", null, `„${list[0].setName}“ mit ${list.length === 1 ? "einem Element" : `${list.length} Elementen`} wird von diesem Gerät gelöscht. ${used.length ? `Auf ${used.join(", ")} bleiben an diesen Stellen Platzhalter stehen.` : "Keine gespeicherte Karte verwendet es."}`),
         h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: async () => { try { for (const x of ids) await removeAsset(x); } catch { toast("Löschen klappt gerade nicht."); return; } q.close(); d.close(); done(); } }, "Set löschen"), h("button", { type: "button", onclick: () => q.close() }, "Behalten")));
     } }, "Set löschen")));

@@ -1,10 +1,11 @@
 import { rng } from "./noise";
 import { REGION_PROPS } from "./regionprops";
-import type { Item } from "./types";
+import type { Item, LightKind } from "./types";
 
 type C = CanvasRenderingContext2D;
-export type Category = "Bauteile" | "Natur" | "Möbel" | "Gegenstände" | "Kreaturen" | "Orte" | "Landschaft" | "Schrift";
-export const CATEGORIES: Category[] = ["Bauteile", "Natur", "Möbel", "Gegenstände", "Kreaturen"];
+/** Vorgegebene oder selbst angelegte Ablage. */
+export type Category = string;
+export const CATEGORIES: Category[] = ["Bauteile", "Natur", "Möbel", "Gegenstände", "Lampen", "Kreaturen"];
 
 /** Nur auf Regionalkarten. */
 export const REGION_CATEGORIES: Category[] = ["Orte", "Landschaft", "Kreaturen"];
@@ -16,6 +17,8 @@ export interface PropDef {
   /** Schattenlänge in Feldern; hohe Dinge werfen längere Schatten. */
   tall: number;
   draw: (c: C) => void;
+  /** Licht, das beim Setzen mitkommt. */
+  glow?: LightKind;
 }
 
 const INK = "#251d18";
@@ -185,6 +188,32 @@ export const PROPS: PropDef[] = [
 ];
 // Grabhügel: gestauchter Erdhügel mit Stein
 PROPS.find((p) => p.id === "grave")!.draw = (c) => { c.save(); c.scale(0.5, 1); lump(c, 0, 0.16, 0.78, 4, 12, 0.12); c.restore(); ink(c, "#7a5b3e", 0.035); const g = rng(2), l: number[] = []; for (let i = 0; i < 9; i++) { const x = (g() - 0.5) * 0.4, y = (g() - 0.2) * 0.9; l.push(x, y, x + 0.1, y + 0.02); } line(c, l, 0.022, "#523a25"); box(c, -0.3, -0.92, 0.6, 0.24, 0.08); ink(c, S1, 0.04); line(c, [-0.17, -0.8, 0.17, -0.8], 0.02, S3); };
+
+/* ---------- Lampen ---------- */
+const halo = (c: C, r: number, col: string, a = 0.55) => { const g = c.createRadialGradient(0, 0, 0, 0, 0, r); g.addColorStop(0, col + Math.round(a * 255).toString(16).padStart(2, "0")); g.addColorStop(1, col + "00"); circ(c, 0, 0, r); c.fillStyle = g; c.fill(); };
+const at = (c: C, x: number, y: number, f: () => void, a = 0) => { c.save(); c.translate(x, y); c.rotate(a); f(); c.restore(); };
+const flame = (c: C, r: number) => { halo(c, r * 3.2, "#ffc45e", 0.6); lump(c, 0, 0, r, 5, 7, 0.3); ink(c, "#f08a2a", 0.012, "#a8451a"); circ(c, 0, 0, r * 0.5); ink(c, "#fff0b0", 0); };
+const candle = (c: C, r: number) => { lump(c, 0, 0, r, 7, 9, 0.18); ink(c, "#f1e7cb", 0.022); circ(c, 0, 0, r * 0.62); ink(c, "#fbf4dd", 0.01, "#b9a77d"); flame(c, r * 0.36); };
+const L = (glow: LightKind, id: string, name: string, layer: Item["layer"], w: number, h: number, tall: number, draw: (c: C) => void): PropDef => ({ id: "l-" + id, name, cat: "Lampen", layer, w, h, tall, draw, glow });
+PROPS.push(
+  L("torch", "torch", "Wandfackel", "static", 0.6, 0.8, 0.06, (c) => { box(c, -0.15, -0.38, 0.3, 0.1, 0.03); ink(c, IRON, 0.03); line(c, [0, -0.3, 0, 0.08], 0.11, INK); line(c, [0, -0.3, 0, 0.08], 0.065, W2); box(c, -0.1, -0.08, 0.2, 0.07, 0.02); ink(c, IRON, 0.024); at(c, 0, 0.12, () => fire(c, 0.14)); }),
+  L("torch", "stand", "Standfackel", "objects", 0.8, 0.8, 0.14, (c) => { for (let i = 0; i < 3; i++) at(c, 0, 0, () => { line(c, [0, 0, 0, 0.36], 0.1, INK); line(c, [0, 0, 0, 0.36], 0.055, IRON); }, i * 2.094); circ(c, 0, 0, 0.18); ink(c, "#3c3f44", 0.035); fire(c, 0.14); }),
+  L("lantern", "floor", "Stehlampe", "objects", 0.9, 0.9, 0.16, (c) => { circ(c, 0, 0, 0.42); ink(c, "#d9b978", 0.04); for (let i = 0; i < 12; i++) at(c, 0, 0, () => line(c, [0.15, 0, 0.4, 0], 0.014, "#8f6d35"), i * 0.5236); circ(c, 0, 0, 0.42); c.save(); c.clip(); halo(c, 0.42, "#fff3c4", 0.85); c.restore(); circ(c, 0, 0, 0.13); ink(c, "#fff6d2", 0.025); circ(c, 0, 0, 0.035); ink(c, GOLD, 0.014); }),
+  L("candle", "candles", "Kerzen", "objects", 0.6, 0.6, 0.05, (c) => { lump(c, 0, 0.02, 0.27, 12, 12, 0.24); ink(c, "#e6d9b4", 0.02, "#a8966b"); at(c, -0.09, 0.07, () => candle(c, 0.1)); at(c, 0.11, 0.04, () => candle(c, 0.085)); at(c, 0, -0.12, () => candle(c, 0.075)); }),
+  L("candle", "candelabra", "Kerzenleuchter", "objects", 0.8, 0.8, 0.09, (c) => { for (let i = 0; i < 5; i++) at(c, 0, 0, () => { line(c, [0, 0, 0.27, 0], 0.085, INK); line(c, [0, 0, 0.27, 0], 0.045, GOLD); circ(c, 0.28, 0, 0.095); ink(c, GOLD, 0.022); at(c, 0.28, 0, () => candle(c, 0.062)); }, i * 1.2566 - 1.57); circ(c, 0, 0, 0.1); ink(c, "#e3bd62", 0.028); circ(c, 0, 0, 0.035); ink(c, "#fff0bc", 0); }),
+  L("lantern", "chandelier", "Kronleuchter", "static", 1.8, 1.8, 0.2, (c) => { for (const [r, w, col] of [[0.7, 0.13, INK], [0.7, 0.08, IRON]] as const) { circ(c, 0, 0, r); c.lineWidth = w; c.strokeStyle = col; c.stroke(); } for (let i = 0; i < 4; i++) at(c, 0, 0, () => { line(c, [-0.68, 0, 0.68, 0], 0.075, INK); line(c, [-0.68, 0, 0.68, 0], 0.035, IRON); }, i * 0.7854); for (let i = 0; i < 8; i++) at(c, 0, 0, () => at(c, 0.7, 0, () => { circ(c, 0, 0, 0.12); ink(c, "#6d737b", 0.022); candle(c, 0.075); }), i * 0.7854 + 0.3927); circ(c, 0, 0, 0.14); ink(c, "#777d85", 0.035); }),
+  L("lantern", "hand", "Handlaterne", "objects", 0.55, 0.55, 0.07, (c) => { halo(c, 0.27, "#ffd98a", 0.7); box(c, -0.16, -0.16, 0.32, 0.32, 0.05); ink(c, "#4d5157", 0.03); box(c, -0.105, -0.105, 0.21, 0.21, 0.03); ink(c, "#ffdf93", 0.016); line(c, [-0.16, -0.16, 0.16, 0.16, 0.16, -0.16, -0.16, 0.16], 0.026, "#2f3236"); circ(c, 0, 0, 0.055); ink(c, GOLD, 0.018); c.beginPath(); c.arc(0, 0, 0.21, 3.6, 5.8); c.strokeStyle = INK; c.lineWidth = 0.026; c.stroke(); }),
+  L("lantern", "post", "Laternenpfahl", "static", 1.1, 0.9, 0.2, (c) => { circ(c, -0.36, 0, 0.13); ink(c, W2, 0.035); circ(c, -0.36, 0, 0.06); ink(c, W1, 0.012); line(c, [-0.36, 0, 0.2, 0], 0.1, INK); line(c, [-0.36, 0, 0.2, 0], 0.06, W3); at(c, 0.26, 0, () => { halo(c, 0.29, "#ffd98a", 0.65); c.beginPath(); for (let i = 0; i < 6; i++) c.lineTo(Math.cos(i * 1.047) * 0.18, Math.sin(i * 1.047) * 0.18); c.closePath(); ink(c, "#474b51", 0.03); circ(c, 0, 0, 0.105); ink(c, "#ffe39c", 0.014); circ(c, 0, 0, 0.04); ink(c, IRON, 0.014); }); }),
+  L("fire", "bowl", "Feuerschale", "objects", 1, 1, 0.11, (c) => { circ(c, 0, 0, 0.44); ink(c, "#8b6a3c", 0.045); circ(c, 0, 0, 0.35); ink(c, "#2c2320", 0.025); for (let i = 0; i < 8; i++) at(c, 0, 0, () => { circ(c, 0.395, 0, 0.024); ink(c, GOLD, 0.01); }, i * 0.7854); fire(c, 0.26); }),
+  L("embers", "coals", "Kohlebecken", "objects", 0.9, 0.9, 0.1, (c) => { for (let i = 0; i < 4; i++) at(c, 0, 0, () => { box(c, 0.32, -0.05, 0.1, 0.1, 0.02); ink(c, IRON, 0.024); }, i * 1.5708 + 0.785); circ(c, 0, 0, 0.36); ink(c, "#4b4f55", 0.04); circ(c, 0, 0, 0.28); ink(c, "#241a19", 0.02); for (let i = 0; i < 11; i++) { const a = i * 2.4, r = 0.075 * Math.sqrt(i); at(c, Math.cos(a) * r, Math.sin(a) * r, () => { lump(c, 0, 0, 0.075, i + 2, 6, 0.35); ink(c, i % 3 ? "#d2431c" : "#5a2c25", 0.013, "#2a1412"); if (i % 3) { circ(c, 0, 0, 0.026); ink(c, "#ffb04a", 0); } }); } }),
+  L("candle", "oil", "Öllampe", "objects", 0.65, 0.5, 0.05, (c) => { c.beginPath(); c.arc(-0.19, 0, 0.09, 0, 7); c.strokeStyle = INK; c.lineWidth = 0.065; c.stroke(); c.strokeStyle = GOLD; c.lineWidth = 0.03; c.stroke(); c.beginPath(); c.moveTo(-0.16, 0); c.bezierCurveTo(-0.13, -0.18, 0.09, -0.17, 0.14, -0.06); c.lineTo(0.23, -0.04); c.lineTo(0.23, 0.04); c.lineTo(0.14, 0.06); c.bezierCurveTo(0.09, 0.17, -0.13, 0.18, -0.16, 0); ink(c, "#c08e38", 0.03); circ(c, -0.02, 0, 0.065); ink(c, "#e6c06a", 0.018); at(c, 0.235, 0, () => flame(c, 0.04)); }),
+  L("lantern", "paper", "Lampion", "static", 0.9, 0.9, 0.13, (c) => { circ(c, 0, 0, 0.38); ink(c, "#c8432f", 0.035); for (const r of [0.31, 0.23, 0.15]) { circ(c, 0, 0, r); c.strokeStyle = "rgba(255,205,120,.55)"; c.lineWidth = 0.018; c.stroke(); } circ(c, 0, 0, 0.38); c.save(); c.clip(); halo(c, 0.36, "#ffd87c", 0.8); c.restore(); circ(c, 0, 0, 0.08); ink(c, "#3b2a1c", 0.02); circ(c, 0, 0, 0.04); ink(c, "#ffefb4", 0); }),
+  L("fungus", "fungi", "Leuchtpilz-Kolonie", "static", 1.4, 1.2, 0.06, (c) => { halo(c, 0.6, "#58e6a8", 0.35); for (const [x, y, r] of [[-0.36, 0.12, 0.17], [0.32, 0.24, 0.15], [0.42, -0.14, 0.11], [-0.18, -0.3, 0.13], [-0.52, -0.12, 0.08], [0.02, 0.04, 0.23], [0.14, -0.34, 0.09], [-0.1, 0.38, 0.09]]) at(c, x, y, () => { lump(c, 0, 0, r, Math.round(r * 900), 10, 0.14); ink(c, "#2f9c86", 0.026); circ(c, -r * 0.1, -r * 0.1, r * 0.66); ink(c, "#5fd8ae", 0); for (let i = 0; i < 4; i++) { circ(c, Math.cos(i * 1.7) * r * 0.45, Math.sin(i * 1.7) * r * 0.45, r * 0.12); ink(c, "#dcffe9", 0); } }); }),
+  L("magic", "crystal", "Leuchtkristall", "static", 1, 1, 0.12, (c) => { halo(c, 0.49, "#79c6ff", 0.6); for (const [a, l, w] of [[0.2, 0.42, 0.12], [1.5, 0.35, 0.1], [2.7, 0.41, 0.12], [3.9, 0.33, 0.1], [5.1, 0.4, 0.12]]) at(c, 0, 0, () => { poly(c, [0, -w / 2, l * 0.68, -w, l, 0, l * 0.68, w, 0, w / 2]); ink(c, "#3f86c4", 0.025); poly(c, [0, -w / 2, l * 0.68, -w, l, 0]); ink(c, "#a9dcff", 0.01); }, a); circ(c, 0, 0, 0.09); ink(c, "#e9f8ff", 0.018); }),
+  L("magic", "orb", "Magische Kugel", "objects", 0.8, 0.8, 0.1, (c) => { circ(c, 0, 0, 0.36); ink(c, "#5c4a78", 0.035); for (let i = 0; i < 6; i++) at(c, 0, 0, () => { circ(c, 0.3, 0, 0.032); ink(c, GOLD, 0.012); }, i * 1.047); circ(c, 0, 0, 0.23); ink(c, "#5b93e0", 0.028); c.save(); circ(c, 0, 0, 0.22); c.clip(); halo(c, 0.24, "#e6f6ff", 0.95); c.strokeStyle = "rgba(255,255,255,.65)"; c.lineWidth = 0.02; c.beginPath(); c.arc(0.05, 0.05, 0.13, 0.2, 2.6); c.stroke(); c.restore(); circ(c, -0.08, -0.09, 0.04); ink(c, "#fff", 0); }),
+  L("fungus", "jar", "Glühwürmchenglas", "objects", 0.5, 0.5, 0.06, (c) => { circ(c, 0, 0, 0.21); ink(c, "#a7c9b0", 0.03); halo(c, 0.2, "#e6ff8c", 0.7); for (const [x, y] of [[-0.08, -0.05], [0.07, 0.08], [0.09, -0.08], [-0.04, 0.1]]) { circ(c, x, y, 0.024); ink(c, "#fbffc9", 0.007, "#8c9b3c"); } circ(c, 0, 0, 0.11); c.strokeStyle = "#7a5a34"; c.lineWidth = 0.028; c.stroke(); }),
+);
+for (const [id, glow] of [["campfire", "fire"], ["hearth", "fire"], ["mushrooms", "fungus"]] as const) PROPS.find((p) => p.id === id)!.glow = glow;
 
 PROPS.push(...REGION_PROPS);
 

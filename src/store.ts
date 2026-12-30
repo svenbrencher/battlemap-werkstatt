@@ -65,6 +65,10 @@ export function parseMap(text: string): MapDoc {
   if (d.routes) d.routes = (Array.isArray(d.routes) ? d.routes : []).filter((r) => r && typeof r.id === "string" && ROUTE_KINDS.includes(r.kind) && pts(r.pts) && r.pts.length > 1);
   if (d.style && !["paint", "parchment", "moon", "grim"].includes(d.style)) delete d.style;
   d.items = d.items.filter((i) => defs.has(i.def) || isOwn(i.def));
+  if (d.soft !== undefined && ![0, 1, 2].includes(d.soft)) delete d.soft;
+  for (const l of ["routes", "labels"] as const) { const s = d.layers[l]; if (s !== undefined && (typeof s?.visible !== "boolean" || typeof s.locked !== "boolean")) delete d.layers[l]; }
+  for (const l of d.lights) if (l.item !== undefined && typeof l.item !== "string") delete l.item;
+  for (const i of d.items) if (i.g !== undefined && typeof i.g !== "string") delete i.g;
   for (const i of d.items) if (i.label !== undefined && typeof i.label !== "string") delete i.label;
   return d;
 }

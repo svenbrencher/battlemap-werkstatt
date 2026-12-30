@@ -1,17 +1,23 @@
 import { cellAt, snapItem, snapVertex, worldSize } from "./grid";
-import { drawLighting, drawLightIcons, makeLight, offWall } from "./lights";
+import { autoGlow, drawLighting, drawLightIcons, makeLight, offWall } from "./lights";
 import { prop } from "./props";
 import { cachedOp, drawItem, drawScene, hits, previewOp, renderGround, wallBox, type Box } from "./render";
-import { layersOf, uid, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type Light, type LightKind, type MapDoc, type Paint, type Pt, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
+import { layerOf, layersOf, layerState, softOf, uid, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type Light, type LightKind, type MapDoc, type Paint, type Pt, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { isText, itemSize, lineLength, nearRoute, num as len, routeBox, routeLine, smooth, travel, UNIT } from "./region";
 import { roomAt } from "./rooms";
 import { doorPose, nearestOnWalls, segments, simplify } from "./walls";
 
 export type Tool = "select" | "ground" | "wall" | "door" | "library" | "light" | "route" | "names" | "measure" | "layers";
-export type Selection = { type: "item" | "wall" | "door" | "light" | "route"; id: string } | null;
+/** „items“: mehrere Elemente, ids nennt alle und id das erste. */
+export type Selection = { type: "item" | "items" | "wall" | "door" | "light" | "route"; id: string; ids?: string[] } | null;
+export type Step = "front" | "up" | "down" | "back";
 
 export interface Settings {
   tool: Tool;
+  /** Antippen sammelt Elemente, Ziehen auf freier Fläche spannt einen Rahmen auf. */
+  multi: boolean;
+  /** Lampen bringen ihr Licht mit. */
+  glow: boolean;
   paint: Paint; groundMode: "brush" | "cells" | "rect"; brush: number;
   wallStyle: WallStyle; wallLow: boolean; wallMode: "room" | "line" | "free"; roomFloor: TerrainId | null;
   light: LightKind; lightView: boolean;
@@ -27,7 +33,8 @@ type Gesture =
   | { k: "pinch"; d: number; x: number; y: number }
   | { k: "op"; op: GroundOp; start: Pt; seen: Set<string> }
   | { k: "wall"; pts: Pt[]; rect: boolean; free: boolean }
-  | { k: "move"; start: Pt; orig: Item | Wall | Door | Light | Route; moved: boolean }
+  | { k: "move"; start: Pt; orig: Item | Wall | Door | Light | Route; moved: boolean; tapped?: string[] }
+  | { k: "band"; a: Pt; b: Pt; moved: boolean }
   | { k: "trace"; pts: Pt[]; route: boolean }
   | { k: "reach"; orig: Light }
   | { k: "rotate"; orig: Item }
@@ -52,6 +59,7 @@ export class Editor {
   /** Zuletzt gemessene Strecke. */
   track: Pt[] = [];
   onNamed: () => void = () => {};
+  onPlace: (def: string) => void = () => {};
 
   private past: MapDoc[] = [];
   private future: MapDoc[] = [];
@@ -67,6 +75,7 @@ export class Editor {
   private tap = { n: 0, t: 0, moved: false };
   private pen = false;
   private space = false;
+  private shift = false;
   private ghost: Item | null = null;
   private live: MapDoc | null = null;
   private stop = new AbortController();
@@ -106,19 +115,23 @@ export class Editor {
 
   commit(next: MapDoc) {
     this.past.push(this.doc); if (this.past.length > 150) this.past.shift();
-    this.future = []; this.apply(next);
+    this.future = []; this.apply(settle(this.doc, next));
   }
+  /** Bilder oder Böden haben sich geändert, etwa durch den Geräte-Sync. */
+  refresh() { this.chunks.clear(); this.draw(); }
   private apply(next: MapDoc) {
+    if ((next.soft ?? -1) !== (this.doc.soft ?? -1)) this.chunks.clear();
     this.invalidate(this.doc, next);
     this.doc = { ...next, updated: Date.now() };
+    if (this.sel?.type === "items") this.sel = this.selOf(this.sel.ids!.filter((id) => this.doc.items.some((i) => i.id === id)));
     if (this.sel && !this.selected()) this.sel = null;
     this.onChange(); this.onUI(); this.draw();
   }
   /** Änderungen, die nicht in den Verlauf gehören: Name, Sichtbarkeit, Raster. */
-  patch(p: Partial<MapDoc>) { this.doc = { ...this.doc, ...p, updated: Date.now() }; this.onChange(); this.onUI(); this.draw(); }
+  patch(p: Partial<MapDoc>) { this.doc = { ...this.doc, ...p, updated: Date.now() }; if (p.soft !== undefined) this.chunks.clear(); this.onChange(); this.onUI(); this.draw(); }
   private step(from: MapDoc[], to: MapDoc[]) {
     const d = from.pop(); if (!d) return;
-    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid, style: this.doc.style, dark: this.doc.dark, region: this.doc.region });
+    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid, style: this.doc.style, dark: this.doc.dark, region: this.doc.region, soft: this.doc.soft });
   }
   /** Läuft gerade eine Geste? */
   get busy() { return this.g.k !== "none" || !!this.live; }
@@ -133,8 +146,24 @@ export class Editor {
     const s = this.sel; if (!s) return;
     if (s.type === "route") return this.doc.routes?.find((i) => i.id === s.id);
     if (s.type === "light") return this.doc.lights?.find((i) => i.id === s.id);
-    return s.type === "item" ? this.doc.items.find((i) => i.id === s.id) : s.type === "wall" ? this.doc.walls.find((i) => i.id === s.id) : this.doc.doors.find((i) => i.id === s.id);
+    return s.type === "item" || s.type === "items" ? this.doc.items.find((i) => i.id === s.id) : s.type === "wall" ? this.doc.walls.find((i) => i.id === s.id) : this.doc.doors.find((i) => i.id === s.id);
   }
+  /** Alle ausgewählten Elemente. */
+  get chosen(): Item[] { const s = this.sel, ids = new Set(s?.type === "items" ? s.ids : s?.type === "item" ? [s.id] : []); return this.doc.items.filter((i) => ids.has(i.id)); }
+  private selOf(ids: string[]): Selection { return !ids.length ? null : ids.length === 1 ? { type: "item", id: ids[0] } : { type: "items", id: ids[0], ids }; }
+  /** Ein Element einer Gruppe steht immer für die ganze Gruppe. */
+  private mates(id: string): string[] { const g = this.doc.items.find((i) => i.id === id)?.g; return g ? this.doc.items.filter((i) => i.g === g && this.free(layerOf(i))).map((i) => i.id) : [id]; }
+  group() {
+    const l = this.chosen; if (l.length < 2) return; const g = uid(), ids = new Set(l.map((i) => i.id));
+    this.commit({ ...this.doc, items: this.doc.items.map((i) => (ids.has(i.id) ? { ...i, g } : i)) });
+  }
+  ungroup() { const ids = new Set(this.chosen.map((i) => i.id)); this.commit({ ...this.doc, items: this.doc.items.map((i) => { if (!ids.has(i.id) || !i.g) return i; const { g: _, ...rest } = i; return rest; }) }); }
+  /** Dreht die Auswahl um ihre gemeinsame Mitte. */
+  turn(a = Math.PI / 4) {
+    const l = this.chosen; if (!l.length) return; const b = this.around(l), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, c = Math.cos(a), s = Math.sin(a), ids = new Set(l.map((i) => i.id));
+    this.commit({ ...this.doc, items: this.doc.items.map((i) => (!ids.has(i.id) ? i : l.length === 1 ? { ...i, rot: i.rot + a } : { ...i, x: cx + (i.x - cx) * c - (i.y - cy) * s, y: cy + (i.x - cx) * s + (i.y - cy) * c, rot: i.rot + a })) });
+  }
+  private around(l: Item[]): Box { const b = l.map(itemBox); return [Math.min(...b.map((q) => q[0])), Math.min(...b.map((q) => q[1])), Math.max(...b.map((q) => q[2])), Math.max(...b.map((q) => q[3]))]; }
   select(s: Selection) { this.sel = s; this.onUI(); this.draw(); }
   updateItem(id: string, p: Partial<Item>) { this.commit({ ...this.doc, items: this.doc.items.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
   updateDoor(id: string, p: Partial<Door>) { this.commit({ ...this.doc, doors: this.doc.doors.map((i) => (i.id === id ? { ...i, ...p } : i)) }); }
@@ -144,7 +173,7 @@ export class Editor {
   addLights(l: Light[]) { this.commit({ ...this.doc, lights: [...(this.doc.lights ?? []), ...l] }); }
   remove() {
     const s = this.sel; if (!s) return; this.sel = null; const d = this.doc;
-    if (s.type === "item") this.commit({ ...d, items: d.items.filter((i) => i.id !== s.id) });
+    if (s.type === "item" || s.type === "items") { const ids = new Set(s.ids ?? [s.id]); this.commit({ ...d, items: d.items.filter((i) => !ids.has(i.id)) }); }
     else if (s.type === "light") this.commit({ ...d, lights: d.lights?.filter((i) => i.id !== s.id) });
     else if (s.type === "route") this.commit({ ...d, routes: d.routes?.filter((i) => i.id !== s.id) });
     else if (s.type === "door") this.commit({ ...d, doors: d.doors.filter((i) => i.id !== s.id) });
@@ -152,17 +181,21 @@ export class Editor {
   }
   duplicate() {
     const i = this.selected();
-    if (this.sel?.type === "light" && i) { const n = { ...(i as Light), id: uid(), x: (i as Light).x + 1 }; this.sel = { type: "light", id: n.id }; this.addLights([n]); return; }
-    if (this.sel?.type !== "item" || !i) return;
-    const n = { ...(i as Item), id: uid(), x: (i as Item).x + 1 }; this.sel = { type: "item", id: n.id };
-    this.commit({ ...this.doc, items: [...this.doc.items, n] });
+    if (this.sel?.type === "light" && i) { const { item: _, ...o } = i as Light, n: Light = { ...o, id: uid(), x: o.x + 1 }; this.sel = { type: "light", id: n.id }; this.addLights([n]); return; }
+    const l = this.chosen; if (!l.length) return;
+    // Gruppen bleiben im Duplikat Gruppen, aber eigene
+    const gs = new Map<string, string>(), pairs = l.map((o): [Item, Item] => { const n = { ...o, id: uid(), x: o.x + 1 }; if (o.g) { if (!gs.has(o.g)) gs.set(o.g, uid()); n.g = gs.get(o.g); } return [o, n]; });
+    const lights = (this.doc.lights ?? []).flatMap((q) => { const p = q.item && pairs.find(([o]) => o.id === q.item); return p ? [{ ...q, id: uid(), item: p[1].id, x: q.x + 1 }] : []; });
+    this.sel = this.selOf(pairs.map((p) => p[1].id));
+    this.commit({ ...this.doc, items: [...this.doc.items, ...pairs.map((p) => p[1])], ...(lights.length ? { lights: [...(this.doc.lights ?? []), ...lights] } : {}) });
   }
-  order(front: boolean) {
-    const i = this.selected() as Item | undefined; if (this.sel?.type !== "item" || !i) return;
-    const rest = this.doc.items.filter((x) => x !== i); this.commit({ ...this.doc, items: front ? [...rest, i] : [i, ...rest] });
+  /** Stapelreihenfolge. Ein Schritt springt über das nächste Element derselben Ebene, das die Auswahl wirklich berührt. */
+  order(to: Step) {
+    const l = this.chosen; if (!l.length) return; const next = restack(this.doc.items, new Set(l.map((i) => i.id)), to);
+    if (next) this.commit({ ...this.doc, items: next }); else this.toast(to === "up" || to === "front" ? "Liegt schon ganz vorn." : "Liegt schon ganz hinten.");
   }
   usable(l: LayerId): boolean {
-    const s = this.doc.layers[l], name = layersOf(this.doc).find((x) => x.id === l)!.name;
+    const s = layerState(this.doc, l), name = layersOf(this.doc).find((x) => x.id === l)?.name ?? "Bewegliche Objekte";
     if (s.locked) { this.toast(`Die Ebene „${name}“ ist gesperrt.`); return false; }
     if (!s.visible) { this.toast(`Die Ebene „${name}“ ist ausgeblendet.`); return false; }
     return true;
@@ -180,7 +213,11 @@ export class Editor {
     this.ghost = over ? this.makeItem(def, p) : null; this.draw(); return over;
   }
   dragEnd(drop: boolean) { const g = this.ghost; this.ghost = null; if (drop && g) this.place(g); this.draw(); }
-  place(i: Item) { if (!this.usable(i.layer)) return; this.lastPlaced = i.id; this.sel = { type: "item", id: i.id }; this.commit({ ...this.doc, items: [...this.doc.items, i] }); }
+  place(i: Item) {
+    if (!this.usable(layerOf(i))) return; this.lastPlaced = i.id; this.sel = { type: "item", id: i.id };
+    const k = this.set.glow && !this.doc.region ? autoGlow(prop(i.def)) : null, l = k && { ...makeLight(k, offWall(this.doc.walls, [i.x, i.y])), item: i.id };
+    this.commit({ ...this.doc, items: [...this.doc.items, i], ...(l ? { lights: [...(this.doc.lights ?? []), l] } : {}) }); this.onPlace(i.def);
+  }
 
   /* ---------- Kamera ---------- */
 
@@ -217,15 +254,18 @@ export class Editor {
   /* ---------- Zeiger ---------- */
 
   private handles(): { rot: Pt; scale: Pt } | null {
+    if (this.sel?.type === "items") return null;
     const i = this.selected() as Item | undefined, d = i && this.sel?.type === "item" ? prop(i.def) : null;
     if (!i || !d) return null;
     const z = itemSize(i), hw = (z.w / 2) * i.s, hh = (z.h / 2) * i.s, off = 30 / this.view.z, c = Math.cos(i.rot), s = Math.sin(i.rot);
     const at = (x: number, y: number): Pt => [i.x + x * c - y * s, i.y + x * s + y * c];
-    return { rot: at(0, -hh - off), scale: at(hw + 8 / this.view.z, hh + 8 / this.view.z) };
+    return { rot: at(0, -hh - off), scale: at(hw + this.gap(hw), hh + this.gap(hh)) };
   }
-  private free(l: LayerId) { return this.doc.layers[l].visible && !this.doc.layers[l].locked; }
-  private over(id: string, p: Pt): boolean {
-    const i = this.doc.items.find((x) => x.id === id), d = i && prop(i.def) && itemSize(i), tol = 14 / this.view.z; if (!i || !d) return false;
+  /** Abstand des Größengriffs. Bei winzigen Elementen rückt er weiter weg, sonst träfe ein Tipp auf das Element ihn. */
+  private gap(half: number) { return Math.max(8, 26 - half * this.view.z) / this.view.z; }
+  private free(l: LayerId) { const s = layerState(this.doc, l); return s.visible && !s.locked; }
+  private over(id: string, p: Pt, tol = 14 / this.view.z): boolean {
+    const i = this.doc.items.find((x) => x.id === id), d = i && prop(i.def) && itemSize(i); if (!i || !d) return false;
     const dx = p[0] - i.x, dy = p[1] - i.y, c = Math.cos(-i.rot), s = Math.sin(-i.rot);
     return Math.abs(dx * c - dy * s) <= Math.max((d.w / 2) * i.s, tol) && Math.abs(dx * s + dy * c) <= Math.max((d.h / 2) * i.s, tol);
   }
@@ -233,18 +273,19 @@ export class Editor {
     const tol = 14 / this.view.z;
     const items = (l: LayerId) => {
       if (!this.free(l)) return null;
-      for (let n = this.doc.items.length - 1; n >= 0; n--) {
-        const i = this.doc.items[n];
-        if (i.layer === l && this.over(i.id, p)) return { type: "item" as const, id: i.id };
-      }
-      return null;
+      // Erst der genaue Treffer. Nur wenn nichts darunterliegt, zählt das nächste kleine Element daneben.
+      const mine = this.doc.items.filter((i) => layerOf(i) === l), far = (i: Item) => Math.hypot(i.x - p[0], i.y - p[1]);
+      const hit = mine.filter((i) => this.over(i.id, p, 0)).pop() ?? mine.filter((i) => this.over(i.id, p)).sort((a, b) => far(a) - far(b))[0];
+      return hit ? { type: "item" as const, id: hit.id } : null;
     };
-    const top = items("creatures") ?? items("objects"); if (top) return top;
+    const top = items("creatures") ?? items("labels") ?? items("objects"); if (top) return top;
     if (this.free("static")) {
       for (const d of this.doc.doors) { const q = doorPose(d, this.doc.walls); if (q && Math.hypot(q.x - p[0], q.y - p[1]) < Math.max(q.half, tol)) return { type: "door", id: d.id }; }
       const it = items("static"); if (it) return it;
-      const near = (this.doc.routes ?? []).filter((r) => r.kind !== "river").map((r) => ({ r, d: nearRoute(r, p) })).sort((a, b) => a.d - b.d)[0]; if (near && near.d < Math.max(0.15, tol)) return { type: "route", id: near.r.id };
       const n = nearestOnWalls(this.doc.walls, p); if (n && n.dist < Math.max(0.2, tol)) return { type: "wall", id: n.wall.id };
+    }
+    if (this.free("routes")) {
+      const near = (this.doc.routes ?? []).filter((r) => r.kind !== "river").map((r) => ({ r, d: nearRoute(r, p) })).sort((a, b) => a.d - b.d)[0]; if (near && near.d < Math.max(0.15, tol)) return { type: "route", id: near.r.id };
     }
     if (this.free("ground")) { const near = (this.doc.routes ?? []).filter((r) => r.kind === "river").map((r) => ({ r, d: nearRoute(r, p) })).sort((a, b) => a.d - b.d)[0]; if (near && near.d < Math.max(0.15, tol)) return { type: "route", id: near.r.id }; }
     return null;
@@ -260,7 +301,7 @@ export class Editor {
       this.touches.set(e.pointerId, [x, y]); this.tap.n = Math.max(this.tap.n, this.touches.size);
       if (this.touches.size >= 2) { this.live = null; this.g = { k: "pinch", ...this.pinch() }; this.blocked = true; this.draw(); return; }
     }
-    if (this.blocked) return;
+    if (this.blocked) return; this.shift = e.shiftKey;
     const p = this.toWorld(e.clientX, e.clientY), t = this.set.tool;
     const panning = e.button === 1 || e.button === 2 || this.space;
     // Sobald ein Stift benutzt wurde, zeichnet nur noch der Stift und der Finger verschiebt.
@@ -269,7 +310,7 @@ export class Editor {
     this.press = { t: performance.now(), x, y };
     if (t === "ground") { if (this.usable("ground")) this.startPaint(p); }
     else if (t === "wall") { if (this.usable("static")) this.startWall(p); }
-    else if (t === "route") { if (this.usable(this.set.route === "river" ? "ground" : "static")) { this.sel = null; this.g = { k: "trace", pts: [this.anchor(p)], route: true }; this.onUI(); } }
+    else if (t === "route") { if (this.usable(this.set.route === "river" ? "ground" : "routes")) { this.sel = null; this.g = { k: "trace", pts: [this.anchor(p)], route: true }; this.onUI(); } }
     else if (t === "measure") { this.track = []; this.g = { k: "trace", pts: [this.anchor(p)], route: false }; }
     else this.startSelect(p, x, y);
     this.draw();
@@ -315,21 +356,30 @@ export class Editor {
     const h = this.handles(), reach = 22 / this.view.z, near = (q: Pt) => Math.hypot(q[0] - p[0], q[1] - p[1]) < reach;
     const cur = this.selected();
     if (h && cur) {
-      const i = cur as Item;
+      const i = cur as Item, mid = Math.hypot(p[0] - i.x, p[1] - i.y); if (Math.min(Math.hypot(h.rot[0] - p[0], h.rot[1] - p[1]), Math.hypot(h.scale[0] - p[0], h.scale[1] - p[1])) < mid) {
       if (near(h.rot)) { this.g = { k: "rotate", orig: i }; return; }
-      if (near(h.scale)) { this.g = { k: "scale", orig: i, d0: Math.hypot(p[0] - i.x, p[1] - i.y) }; return; }
+      if (near(h.scale)) { this.g = { k: "scale", orig: i, d0: mid }; return; }
+      }
     }
     const stamping = (this.set.tool === "library" && this.set.stamp) || this.set.tool === "door" || (this.set.tool === "names" && !!this.set.name.trim());
     // Beim Stempeln greift ein Tipp nur das zuletzt gesetzte Element. Alles andere bleibt Ablagefläche,
     // sonst ließe sich kein Krug auf einen Tisch stellen.
-    const fresh = this.set.tool === "library" && this.lastPlaced && this.free((this.doc.items.find((i) => i.id === this.lastPlaced) ?? { layer: "ground" as LayerId }).layer) && this.over(this.lastPlaced, p);
+    const fresh = this.set.tool === "library" && this.lastPlaced && this.doc.items.some((i) => i.id === this.lastPlaced && this.free(layerOf(i))) && this.over(this.lastPlaced, p);
     if (fresh) {
       this.sel = { type: "item", id: this.lastPlaced! }; this.g = { k: "move", start: p, orig: this.selected()!, moved: false };
       this.set.stamp = null; this.lastPlaced = null; this.onGrab(); return;
     }
     const s = stamping ? null : this.pick(p);
+    if (this.set.tool === "select" && (this.set.multi || this.shift)) {
+      const old = this.chosen.map((i) => i.id);
+      if (s?.type !== "item") { this.g = { k: "band", a: p, b: p, moved: false }; return; }
+      const m = this.mates(s.id), had = old.includes(s.id); this.g = { k: "move", start: p, orig: this.selected()!, moved: false, tapped: had ? m : undefined };
+      if (!had) this.sel = this.selOf([...old, ...m]); (this.g as { orig: unknown }).orig = this.selected()!; this.onUI(); return;
+    }
     if (!s) { this.g = { k: "pan", x, y, moved: false, tap: true }; return; }
-    this.sel = s; this.g = { k: "move", start: p, orig: this.selected()!, moved: false }; this.onUI();
+    // Wer eine Auswahl an einem ihrer Teile zieht, bewegt sie ganz
+    if (s.type === "item" && !this.sel?.ids?.includes(s.id)) this.sel = this.selOf(this.mates(s.id)); else if (s.type !== "item") this.sel = s;
+    this.g = { k: "move", start: p, orig: this.selected()!, moved: false }; this.onUI();
   }
 
   private startLight(p: Pt, x: number, y: number) {
@@ -378,6 +428,7 @@ export class Editor {
         break;
       }
       case "trace": for (const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const q = this.toWorld(c.clientX, c.clientY), l = g.pts[g.pts.length - 1]; if (Math.hypot(q[0] - l[0], q[1] - l[1]) > 4 / this.view.z) g.pts.push(q); } break;
+      case "band": if (!g.moved && Math.hypot(p[0] - g.a[0], p[1] - g.a[1]) * this.view.z < 6) return; g.moved = true; g.b = p; break;
       case "wall":
         if (g.rect) g.pts = this.rect(this.wallStart, p, false);
         else if (g.free) { const l = g.pts[g.pts.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 0.12) g.pts.push(p); }
@@ -404,11 +455,16 @@ export class Editor {
     }
     this.draw();
   };
-  private withItem(i: Item): MapDoc { return { ...this.doc, items: this.doc.items.map((x) => (x.id === i.id ? i : x)) }; }
+  private withItem(i: Item): MapDoc { return settle(this.doc, this.swap(i)); }
+  private swap(i: Item): MapDoc { return { ...this.doc, items: this.doc.items.map((x) => (x.id === i.id ? i : x)) }; }
   private moveSel(o: Item | Wall | Door | Light | Route, p: Pt, start: Pt) {
     const dx = p[0] - start[0], dy = p[1] - start[1], d = this.doc;
     if ("dim" in o) { const [x, y] = this.lightSpot([o.x + dx, o.y + dy]); this.live = this.withLight({ ...o, x, y }); }
-    else if ("def" in o) {
+    else if ("def" in o && this.sel?.type === "items") {
+      // Das erste Element rastet ein, alle anderen behalten ihren Abstand
+      const q = itemSize(o), [x, y] = snapItem(d.grid.kind, [o.x + dx, o.y + dy], q.w * o.s, q.h * o.s, this.set.snap && !isText(o)), ids = new Set(this.sel.ids), mx = x - o.x, my = y - o.y;
+      this.live = settle(d, { ...d, items: d.items.map((i) => (ids.has(i.id) ? { ...i, x: i.x + mx, y: i.y + my } : i)) });
+    } else if ("def" in o) {
       const q = itemSize(o), turned = Math.abs(Math.sin(o.rot)) > 0.7, w = q.w * o.s, h = q.h * o.s;
       const [x, y] = snapItem(d.grid.kind, [o.x + dx, o.y + dy], turned ? h : w, turned ? w : h, this.set.snap && !isText(o));
       this.live = this.withItem({ ...o, x, y });
@@ -452,8 +508,12 @@ export class Editor {
       if (op.k === "stroke") op.pts = simplify(op.pts, this.doc.region ? Math.max(0.05, op.w * 0.03) : 0.025);
       const area = op.k === "poly" ? Math.abs((op.pts[2][0] - op.pts[0][0]) * (op.pts[2][1] - op.pts[0][1])) : 1;
       if (area > 0.01 && !(op.k === "cells" && !op.cells.length)) this.commit({ ...this.doc, ground: [...this.doc.ground, op] });
-    } else if (g.k === "trace") this.endTrace(g);
-    else if (g.k === "wall") this.endWall(g);
+    } else if (g.k === "band") {
+      if (!g.moved) this.select(null);
+      else { const b: Box = [Math.min(g.a[0], g.b[0]), Math.min(g.a[1], g.b[1]), Math.max(g.a[0], g.b[0]), Math.max(g.a[1], g.b[1])]; const ids = new Set(this.chosen.map((i) => i.id)); for (const i of this.doc.items) if (this.free(layerOf(i)) && i.x >= b[0] && i.x <= b[2] && i.y >= b[1] && i.y <= b[3]) this.mates(i.id).forEach((q) => ids.add(q)); this.select(this.selOf([...ids])); }
+    } else if (g.k === "move" && !g.moved && g.tapped) this.select(this.selOf(this.chosen.map((i) => i.id).filter((id) => !g.tapped!.includes(id))));
+    else if (g.k === "trace") this.endTrace(g);
+    else if (g.k === "wall") { if (Math.hypot(e.clientX - this.canvas.getBoundingClientRect().left - this.press.x, e.clientY - this.canvas.getBoundingClientRect().top - this.press.y) < 6) { const s = this.pick(p); this.select(s?.type === "wall" || s?.type === "door" ? s : null); } else this.endWall(g); }
     else if (live) this.commit(live);
     this.draw();
   };
@@ -535,11 +595,13 @@ export class Editor {
     const cmd = e.metaKey || e.ctrlKey;
     if (cmd && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
     else if (cmd && e.key.toLowerCase() === "y") { e.preventDefault(); this.redo(); }
-    else if (cmd && e.key.toLowerCase() === "d" && (this.sel?.type === "item" || this.sel?.type === "light")) { e.preventDefault(); this.duplicate(); }
+    else if (cmd && e.key.toLowerCase() === "d" && ["item", "items", "light"].includes(this.sel?.type ?? "")) { e.preventDefault(); this.duplicate(); }
+    else if (cmd && e.key.toLowerCase() === "g") { e.preventDefault(); e.shiftKey ? this.ungroup() : this.group(); }
     else if ((e.key === "Backspace" || e.key === "Delete") && this.sel) { e.preventDefault(); this.remove(); }
     else if (e.key === "Escape") { this.set.stamp = null; this.select(null); }
     else if (e.code === "Space" && !t.matches("button")) { e.preventDefault(); this.space = true; }
-    else if (!cmd && e.key === "r" && this.sel?.type === "item") { const i = this.selected() as Item; this.updateItem(i.id, { rot: i.rot + Math.PI / 4 }); }
+    else if (!cmd && e.key === "r") this.turn();
+    else if (!cmd && this.chosen.length && ["Home", "End", "PageUp", "PageDown"].includes(e.key)) { e.preventDefault(); this.order(({ Home: "front", PageUp: "up", PageDown: "down", End: "back" } as Record<string, Step>)[e.key]); }
   };
 
   /* ---------- Zeichnen ---------- */
@@ -555,7 +617,7 @@ export class Editor {
     }
     if (!boxes.length) return;
     for (const [k, c] of this.chunks) {
-      const [lod, cx, cy] = k.split(",").map(Number), s = CHUNK / lod, v: Box = [cx * s - 0.5, cy * s - 0.5, (cx + 1) * s + 0.5, (cy + 1) * s + 0.5];
+      const [lod, cx, cy] = k.split(",").map(Number), s = CHUNK / lod, m = softOf(to) ? 1 : 0.5, v: Box = [cx * s - m, cy * s - m, (cx + 1) * s + m, (cy + 1) * s + m];
       if (boxes.some((q) => hits(q, v))) c.dirty = true;
     }
   }
@@ -622,18 +684,23 @@ export class Editor {
     if (way.length > 1) { c.beginPath(); way.forEach((q, i) => (i ? c.lineTo(...q) : c.moveTo(...q))); c.lineJoin = c.lineCap = "round"; c.strokeStyle = "rgba(12,30,36,.75)"; c.lineWidth = 6 / v.z; c.stroke(); c.strokeStyle = "#ffd15c"; c.lineWidth = 3 / v.z; c.stroke(); }
     if (this.set.tool === "light") drawLightIcons(c, d, 1 / v.z, this.sel?.type === "light" ? this.sel.id : null);
     this.drawSelection(c, d); this.drawMeasure(c);
+    if (g.k === "band" && g.moved) { c.setTransform(k, 0, 0, k, v.x * this.dpr, v.y * this.dpr); c.beginPath(); c.rect(g.a[0], g.a[1], g.b[0] - g.a[0], g.b[1] - g.a[1]); c.fillStyle = "rgba(255,209,92,.16)"; c.fill(); c.strokeStyle = "#ffd15c"; c.lineWidth = 2 / v.z; c.stroke(); }
   }
 
   private drawSelection(c: CanvasRenderingContext2D, d: MapDoc) {
     const s = this.sel; if (!s || s.type === "light") return;
     const px = 1 / this.view.z, frame = () => { c.strokeStyle = "rgba(12,30,36,.8)"; c.lineWidth = 4 * px; c.stroke(); c.strokeStyle = "#ffd15c"; c.lineWidth = 2 * px; c.stroke(); };
-    if (s.type === "item") {
+    if (s.type === "items") {
+      const l = d.items.filter((i) => s.ids!.includes(i.id)); if (!l.length) return;
+      for (const i of l) { const z = itemSize(i); c.save(); c.translate(i.x, i.y); c.rotate(i.rot); c.beginPath(); c.rect((-z.w / 2) * i.s, (-z.h / 2) * i.s, z.w * i.s, z.h * i.s); frame(); c.restore(); }
+      const b = this.around(l), m = 7 * px; c.beginPath(); c.rect(b[0] - m, b[1] - m, b[2] - b[0] + m * 2, b[3] - b[1] + m * 2); c.setLineDash([8 * px, 6 * px]); frame(); c.setLineDash([]);
+    } else if (s.type === "item") {
       const i = d.items.find((x) => x.id === s.id), q = i && prop(i.def); if (!i || !q) return;
       const z = itemSize(i), hw = (z.w / 2) * i.s, hh = (z.h / 2) * i.s;
       c.save(); c.translate(i.x, i.y); c.rotate(i.rot);
       c.beginPath(); c.rect(-hw, -hh, hw * 2, hh * 2); c.moveTo(0, -hh); c.lineTo(0, -hh - 30 * px); frame();
       const knob = (x: number, y: number, round: boolean) => { c.beginPath(); round ? c.arc(x, y, 9 * px, 0, 7) : c.rect(x - 8 * px, y - 8 * px, 16 * px, 16 * px); c.fillStyle = "#ffd15c"; c.fill(); c.strokeStyle = "#12292f"; c.lineWidth = 2 * px; c.stroke(); };
-      knob(0, -hh - 30 * px, true); knob(hw + 8 * px, hh + 8 * px, false); c.restore();
+      knob(0, -hh - 30 * px, true); knob(hw + this.gap(hw), hh + this.gap(hh), false); c.restore();
     } else if (s.type === "route") {
       const o = d.routes?.find((x) => x.id === s.id); if (!o) return;
       c.beginPath(); routeLine(o).forEach((v, n) => (n ? c.lineTo(...v) : c.moveTo(...v))); c.lineJoin = c.lineCap = "round"; frame();
@@ -664,4 +731,34 @@ export class Editor {
     const x = this.view.x + wx * this.view.z, y = Math.max(24, this.view.y + wy * this.view.z - 24), m = c.measureText(t).width + 20;
     c.fillStyle = "#12292f"; c.beginPath(); c.roundRect(x - m / 2, y - 14, m, 28, 6); c.fill(); c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(t, x, y + 1);
   }
+}
+
+export function itemBox(i: Item): Box { const z = itemSize(i), c = Math.abs(Math.cos(i.rot)), s = Math.abs(Math.sin(i.rot)), w = ((z.w * c + z.h * s) * i.s) / 2, h = ((z.w * s + z.h * c) * i.s) / 2; return [i.x - w, i.y - h, i.x + w, i.y + h]; }
+
+/** Neue Reihenfolge der Elemente oder null, wenn sich nichts ändert. */
+export function restack(items: Item[], ids: Set<string>, to: Step): Item[] | null {
+  const mine = items.filter((i) => ids.has(i.id)), rest = items.filter((i) => !ids.has(i.id)), touch = (o: Item) => mine.some((m) => layerOf(m) === layerOf(o) && hits(itemBox(m), itemBox(o)));
+  let next: Item[] | null = null;
+  if (to === "front") next = [...rest, ...mine];
+  else if (to === "back") next = [...mine, ...rest];
+  else {
+    // Bezugspunkt ist das vorderste beziehungsweise hinterste ausgewählte Element
+    const at = to === "up" ? items.lastIndexOf(mine[mine.length - 1]) : items.indexOf(mine[0]);
+    const over = to === "up" ? items.slice(at + 1).find((o) => touch(o)) : items.slice(0, at).reverse().find((o) => touch(o)); if (!over) return null;
+    const n = rest.indexOf(over) + (to === "up" ? 1 : 0); next = [...rest.slice(0, n), ...mine, ...rest.slice(n)];
+  }
+  // Was auf anderen Ebenen liegt, zählt nicht als Änderung
+  const layers = new Set(mine.map(layerOf)), key = (l: Item[]) => l.filter((i) => layers.has(layerOf(i))).map((i) => i.id).join();
+  return key(next) === key(items) ? null : next;
+}
+
+/** Lichter an ihren Lampen halten: mitbewegen, was sich bewegt hat, entfernen, was gelöscht ist. */
+export function settle(prev: MapDoc, next: MapDoc): MapDoc {
+  if (prev.items === next.items || !next.lights?.some((l) => l.item)) return next;
+  const was = new Map(prev.items.map((i) => [i.id, i])), is = new Map(next.items.map((i) => [i.id, i])), old = new Set(prev.lights);
+  return { ...next, lights: next.lights.flatMap((l) => {
+    if (!l.item || !old.has(l)) return [l]; // neu gesetzt oder schon mitbewegt
+    const a = was.get(l.item), b = is.get(l.item); if (!b) return a ? [] : [l];
+    return a && (a.x !== b.x || a.y !== b.y) ? [{ ...l, x: l.x + b.x - a.x, y: l.y + b.y - a.y }] : [l];
+  }) };
 }

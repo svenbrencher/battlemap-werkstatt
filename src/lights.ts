@@ -1,6 +1,6 @@
 import { WALLS } from "./render";
 import type { Door, Item, Light, LightKind, MapDoc, Pt, Wall } from "./types";
-import { prop } from "./props";
+import { isOwn, prop, type PropDef } from "./props";
 import { uid } from "./types";
 import { cutSegment, doorPose, nearestOnWalls, segments, type DoorPose } from "./walls";
 
@@ -25,11 +25,14 @@ export function offWall(walls: Wall[], p: Pt, side: Pt = p): Pt {
   return [a[0] + ux * n.pos - uy * s * 0.35, a[1] + uy * n.pos + ux * s * 0.35];
 }
 
-const FIRE: [RegExp, LightKind][] = [[/kamin|lagerfeuer|feuer/, "fire"], [/kerze|leuchter/, "candle"], [/fackel/, "torch"], [/laterne|lampe/, "lantern"], [/glut|ofen/, "embers"], [/kristall/, "magic"], [/pilz/, "fungus"]];
+const FIRE: [RegExp, LightKind][] = [[/kamin|lagerfeuer|feuer/, "fire"], [/kerze|leuchter/, "candle"], [/fackel/, "torch"], [/laterne|lampe|lampion/, "lantern"], [/glut|ofen|kohlebecken/, "embers"], [/kristall/, "magic"], [/pilz/, "fungus"]];
+/** Welches Licht bringt ein Element beim Setzen mit? Bei eigenen Elementen entscheidet der Name. */
+export const autoGlow = (d: PropDef | undefined): LightKind | null => (d && d.layer !== "creatures" ? (d.glow ?? (isOwn(d.id) ? glowName(d.name) : null)) : null);
+const glowName = (n: string) => (/pilz|kristall/i.test(n) && !/leucht|glüh|glow/i.test(n) ? null : lightFor(n));
 export const lightFor = (name: string): LightKind | null => FIRE.find(([r]) => r.test(name.toLowerCase()))?.[1] ?? null;
 /** Lichter für alle leuchtenden Elemente, die noch keines haben. */
 export function missingLights(doc: MapDoc): Light[] {
-  return doc.items.flatMap((i: Item) => { const d = prop(i.def), k = d && i.layer !== "creatures" ? lightFor(d.name) : null; return k && !(doc.lights ?? []).some((l) => Math.hypot(l.x - i.x, l.y - i.y) < 0.8) ? [makeLight(k, offWall(doc.walls, [i.x, i.y]))] : []; });
+  return doc.items.flatMap((i: Item) => { const d = prop(i.def), k = d && i.layer !== "creatures" ? (d.glow ?? lightFor(d.name)) : null; return k && !(doc.lights ?? []).some((l) => l.item === i.id || Math.hypot(l.x - i.x, l.y - i.y) < 0.8) ? [{ ...makeLight(k, offWall(doc.walls, [i.x, i.y])), item: i.id }] : []; });
 }
 
 /** Lässt eine Wand Licht und Blicke durch? Foundry kennt keine Wandhöhe, deshalb entscheidet das die Art der Wand. */

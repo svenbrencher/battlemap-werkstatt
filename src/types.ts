@@ -1,13 +1,18 @@
 /** Alle Weltkoordinaten sind in Feldern gemessen: 1 = ein Rasterfeld (5 ft). */
 export type Pt = [number, number];
 export type GridKind = "square" | "hexR" | "hexQ" | "none";
-export type LayerId = "ground" | "static" | "objects" | "creatures";
+export type BaseLayer = "ground" | "static" | "objects" | "creatures";
+/** Wege und Beschriftungen haben auf Regionalkarten eigene Ebenen. */
+export type LayerId = BaseLayer | "routes" | "labels";
+export interface LayerState { visible: boolean; locked: boolean }
 
 export type TerrainId =
   | "rock" | "cave" | "flagstone" | "cobble" | "planks" | "dirt" | "grass" | "forest"
   | "sand" | "snow" | "water" | "swamp" | "lava" | "chasm"
   // Gelände der Regionalkarten
-  | "sea" | "plain" | "steppe" | "desert" | "tundra" | "marsh" | "wood" | "taiga" | "hills" | "mount" | "waste";
+  | "sea" | "plain" | "steppe" | "desert" | "tundra" | "marsh" | "wood" | "taiga" | "hills" | "mount" | "waste"
+  // Eigene Böden
+  | `f-${string}`;
 
 /** "erase" legt den Grundbelag der Karte wieder frei. */
 export type Paint = TerrainId | "erase";
@@ -24,15 +29,19 @@ export interface Wall { id: string; pts: Pt[]; closed: boolean; style: WallStyle
 
 export const LIGHT_KINDS = ["torch", "candle", "lantern", "fire", "embers", "magic", "fungus", "daylight"] as const;
 export type LightKind = (typeof LIGHT_KINDS)[number];
-export interface Light { id: string; kind: LightKind; x: number; y: number; bright: number; dim: number; color: string }
+export interface Light { id: string; kind: LightKind; x: number; y: number; bright: number; dim: number; color: string;
+  /** Element, zu dem das Licht gehört. Es wandert mit und verschwindet mit ihm. */
+  item?: string }
 
 export type DoorKind = "door" | "double" | "secret" | "grate" | "window" | "arch";
 /** Türen hängen an einem Wandsegment und wandern mit der Wand mit. */
 export interface Door { id: string; wall: string; seg: number; pos: number; len: number; kind: DoorKind; open: boolean }
 
 export interface Item {
-  id: string; def: string; layer: Exclude<LayerId, "ground">;
+  id: string; def: string; layer: Exclude<BaseLayer, "ground">;
   x: number; y: number; s: number; rot: number; flip: boolean; label?: string;
+  /** Elemente mit gleicher Kennung bilden eine Gruppe. */
+  g?: string;
 }
 
 export interface Grid { kind: GridKind; cols: number; rows: number; show: boolean }
@@ -62,7 +71,9 @@ export interface MapDoc {
   lights?: Light[];
   /** Dunkelheit der Szene, 0 bis 1. */
   dark?: number;
-  layers: Record<LayerId, { visible: boolean; locked: boolean }>;
+  /** Weiche der Übergänge zwischen Böden, 0 bis 2. Fehlt: Battlemaps 0, Regionalkarten 1. */
+  soft?: number;
+  layers: Record<BaseLayer, LayerState> & Partial<Record<"routes" | "labels", LayerState>>;
 }
 
 export const LAYERS: { id: LayerId; name: string; hint: string }[] = [
@@ -72,8 +83,18 @@ export const LAYERS: { id: LayerId; name: string; hint: string }[] = [
   { id: "ground", name: "Untergrund", hint: "Böden, Wasser, Gelände" },
 ];
 
-const REGION_NAMES: Partial<Record<LayerId, [string, string]>> = { creatures: ["Reisegruppe", "Figuren und Gegner"], static: ["Orte, Wege und Namen", "Städte, Straßen, Grenzen, Schrift"], ground: ["Gelände", "Land, Meer, Wälder, Berge, Flüsse"] };
-export const layersOf = (d: MapDoc) => LAYERS.map((l) => { const n = d.region && REGION_NAMES[l.id]; return n ? { ...l, name: n[0], hint: n[1] } : l; });
+const REGION_LAYERS: typeof LAYERS = [
+  { id: "creatures", name: "Reisegruppe", hint: "Figuren und Gegner" },
+  { id: "labels", name: "Beschriftungen", hint: "Titel, Namen, Ortsnamen" },
+  { id: "static", name: "Orte und Symbole", hint: "Städte, Burgen, Kompass" },
+  { id: "routes", name: "Straßen und Wege", hint: "Straßen, Pfade, Grenzen, Seewege" },
+  { id: "ground", name: "Gelände", hint: "Land, Meer, Wälder, Berge, Flüsse" },
+];
+export const layersOf = (d: MapDoc) => (d.region ? REGION_LAYERS : LAYERS);
+export const layerState = (d: MapDoc, l: LayerId): LayerState => d.layers[l] ?? { visible: true, locked: false };
+/** Freie Schrift liegt auf der Ebene der Beschriftungen, auch in Karten, die noch keine solche Ebene kannten. */
+export const layerOf = (i: Pick<Item, "def" | "layer">): LayerId => (i.def.startsWith("t-") ? "labels" : i.layer);
+export const softOf = (d: MapDoc) => d.soft ?? (d.region ? 1 : 0);
 
 const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 /** 16 Zeichen, alphanumerisch: dasselbe Format, das Foundry für IDs verlangt. */

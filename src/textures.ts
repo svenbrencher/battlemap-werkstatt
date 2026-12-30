@@ -189,12 +189,30 @@ export const REGION_TERRAINS: Terrain[] = [
   field("waste", "Ödland", "#8c7768", "#a08a78", 111, "dead"),
 ];
 const ALL = [...TERRAINS, ...REGION_TERRAINS];
-export const isTerrain = (id: unknown): id is TerrainId => ALL.some((t) => t.id === id);
-export const terrain = (id: TerrainId): Terrain => ALL.find((t) => t.id === id)!;
+
+/** Eigene, importierte Böden. img deckt cells Felder in der Breite ab und wiederholt sich dann. */
+export interface OwnFloor extends Terrain { cat: string; img: CanvasImageSource & { width: number; height: number }; cells: number }
+const own = new Map<string, OwnFloor>(), missing = new Map<string, Terrain>();
+export const FLOOR_CATEGORIES = ["Natur", "Gebaut", "Flüssig"];
+const BUILT = ["flagstone", "cobble", "planks"], LIQUID = ["water", "swamp", "lava"];
+export const floorCat = (t: Terrain): string => own.get(t.id)?.cat ?? (BUILT.includes(t.id) ? "Gebaut" : LIQUID.includes(t.id) ? "Flüssig" : "Natur");
+export const isOwnFloor = (id: string) => id.startsWith("f-");
+export const allFloors = (): Terrain[] => [...TERRAINS, ...own.values()];
+export function setFloor(f: OwnFloor) { own.set(f.id, f); forget(f.id); }
+export function dropFloor(id: string) { own.delete(id); forget(id); }
+function forget(id: string) { for (const k of cache.keys()) if (k.startsWith(id + "|")) cache.delete(k); }
+/** Fehlt ein eigener Boden auf diesem Gerät, erscheint ein auffälliges Karo statt eines Lochs. */
+function lost(id: TerrainId): Terrain {
+  let t = missing.get(id);
+  if (!t) missing.set(id, (t = { id, name: "Fehlender Boden", edge: "#96352f", edgeW: 0.04, rough: false, paint: (c) => { c.fillStyle = "#d9d2c0"; c.fillRect(0, 0, S, S); c.fillStyle = "#c08d86"; for (let y = 0; y < 8; y++) for (let x = y % 2; x < 8; x += 2) c.fillRect(x * 64, y * 64, 64, 64); } }));
+  return t;
+}
+export const isTerrain = (id: unknown): id is TerrainId => ALL.some((t) => t.id === id) || (typeof id === "string" && /^f-[A-Za-z0-9]{16}$/.test(id));
+export const terrain = (id: TerrainId): Terrain => ALL.find((t) => t.id === id) ?? own.get(id) ?? lost(id);
 
 const cache = new Map<string, HTMLCanvasElement>();
 export function texture(id: TerrainId, size: 512 | 256 | 128 = 512): HTMLCanvasElement {
-  const key = id + size;
+  const key = `${id}|${size}`;
   let t = cache.get(key);
   if (!t) {
     t = document.createElement("canvas"); t.width = t.height = size;
@@ -206,9 +224,21 @@ export function texture(id: TerrainId, size: 512 | 256 | 128 = 512): HTMLCanvasE
   return t;
 }
 
+function ownTexture(f: OwnFloor, ppc: number): HTMLCanvasElement {
+  const w = Math.max(8, Math.min(f.img.width, Math.round(f.cells * ppc))), h = Math.max(8, Math.round((w * f.img.height) / f.img.width)), key = `${f.id}|${w}`; let t = cache.get(key);
+  if (!t) {
+    t = document.createElement("canvas"); t.width = w; t.height = h; const c = t.getContext("2d")!; c.imageSmoothingQuality = "high";
+    // Mit den Nachbarkacheln zeichnen, sonst hinterlässt das Verkleinern feine Nähte
+    for (const x of [-w, w, 0]) for (const y of [-h, h, 0]) c.drawImage(f.img, x, y, w, h);
+    cache.set(key, t);
+  }
+  return t;
+}
+
 /** Muster in Weltkoordinaten (Felder), passend zur Zielauflösung. */
 export function pattern(ctx: CanvasRenderingContext2D, id: TerrainId, ppc: number): CanvasPattern {
-  const size = ppc <= 40 ? 128 : ppc <= 80 ? 256 : 512;
+  const size = ppc <= 40 ? 128 : ppc <= 80 ? 256 : 512, f = own.get(id);
+  if (f) { const t = ownTexture(f, size / TEX_CELLS), p = ctx.createPattern(t, "repeat")!; p.setTransform(new DOMMatrix().scale(f.cells / t.width, (f.cells * f.img.height) / f.img.width / t.height)); return p; }
   const p = ctx.createPattern(texture(id, size), "repeat")!;
   p.setTransform(new DOMMatrix().scale(TEX_CELLS / size));
   return p;

@@ -4,8 +4,9 @@ import { grab, release } from "./pool";
 import { prop, sprite } from "./props";
 import { drawRoute, drawScaleBar, drawText, isText, itemSize, REACH, regionPath, renderRegion, routeBox } from "./region";
 import { area } from "./rooms";
-import { pattern, TERRAINS, terrain } from "./textures";
-import type { Door, GroundOp, Item, MapDoc, MapStyle, Paint, Pt, TerrainId, Wall, WallStyle } from "./types";
+import { blendInto, SOFT } from "./blend";
+import { allFloors, pattern, terrain, type Terrain } from "./textures";
+import { layerState, softOf, type Door, type GroundOp, type Item, type MapDoc, type MapStyle, type Paint, type Pt, type TerrainId, type Wall, type WallStyle } from "./types";
 import { doorPose, segments, wallRuns, type DoorPose } from "./walls";
 
 type C = CanvasRenderingContext2D;
@@ -72,17 +73,18 @@ export function drawOp(c: C, o: { path: Path2D; stroke: number }) {
   if (o.stroke) { c.lineWidth = o.stroke; c.lineCap = c.lineJoin = "round"; c.stroke(o.path); } else c.fill(o.path);
 }
 
-const MARGIN = 0.5;
 
 /** Rendert einen quadratischen Ausschnitt (n Felder) des Untergrunds in out. */
 export function renderGround(doc: MapDoc, x0: number, y0: number, n: number, ppc: number, out: HTMLCanvasElement) {
   if (doc.region) { renderRegion(doc, x0, y0, n, ppc, out, (op) => cachedOp(op, doc)); return; }
+  const soft = SOFT.battle[softOf(doc)], MARGIN = soft ? 1 : 0.5;
   const size = Math.round((n + MARGIN * 2) * ppc), m = Math.round(MARGIN * ppc);
   out.width = out.height = Math.round(n * ppc);
   const o = out.getContext("2d")!;
   const view: Box = [x0 - MARGIN, y0 - MARGIN, x0 + n + MARGIN, y0 + n + MARGIN];
   const world = (c: C, dx = 0, dy = 0) => c.setTransform(ppc, 0, 0, ppc, (MARGIN - x0) * ppc + dx, (MARGIN - y0) * ppc + dy);
   const masks = new Map<TerrainId, HTMLCanvasElement>();
+  if (soft) { const b = grab(size); b.getContext("2d")!.fillRect(0, 0, size, size); masks.set(doc.base, b); }
   for (const op of doc.ground) {
     const p = cachedOp(op, doc);
     if (!hits(p.box, view)) continue;
@@ -94,13 +96,17 @@ export function renderGround(doc: MapDoc, x0: number, y0: number, n: number, ppc
       drawOp(c, p);
     }
   }
-  const paint = (c: C, id: TerrainId) => { world(c); c.fillStyle = pattern(c, id, ppc); c.fillRect(view[0], view[1], n + 1, n + 1); };
+  const paint = (c: C, id: TerrainId) => { world(c); c.fillStyle = pattern(c, id, ppc); c.fillRect(view[0], view[1], n + MARGIN * 2, n + MARGIN * 2); };
   o.setTransform(ppc, 0, 0, ppc, -x0 * ppc, -y0 * ppc);
   o.fillStyle = pattern(o, doc.base, ppc); o.fillRect(x0, y0, n, n);
   o.setTransform(1, 0, 0, 1, 0, 0);
-  for (const T of TERRAINS) {
+  // Naturböden gehen ineinander über. Gebautes und Vertieftes behält seine Kante.
+  const floors = allFloors(), melts = (T: Terrain) => !!soft && ((T.rough && !T.sunk) || T.id === doc.base);
+  for (const id of masks.keys()) if (!floors.some((t) => t.id === id)) floors.push(terrain(id));
+  if (soft) { const g = grab(size), gc = g.getContext("2d")!; paint(gc, doc.base); blendInto(gc, floors.filter(melts), masks, size, ppc, view[0], view[1], soft); o.drawImage(g, -m, -m); release(g); }
+  for (const T of floors) {
     const mask = masks.get(T.id);
-    if (!mask) continue;
+    if (!mask || melts(T)) continue;
     // Kontur: die eingefärbte Maske ringsum versetzt
     const tmp = grab(size), tc = tmp.getContext("2d")!;
     tc.setTransform(1, 0, 0, 1, 0, 0); tc.drawImage(mask, 0, 0); tc.globalCompositeOperation = "source-in"; tc.fillStyle = T.edge; tc.fillRect(0, 0, size, size);
@@ -176,7 +182,8 @@ function runPath(runs: ReturnType<typeof wallRuns>, style: WallStyle, ext: numbe
   return p;
 }
 
-export interface WallView { secret: boolean }
+/** leaf: Türblätter mitzeichnen. Ohne sie bleibt der offene Rahmen, wenn Foundry das Blatt selbst bewegt. */
+export interface WallView { secret: boolean; leaf?: boolean }
 type Runs = ReturnType<typeof wallRuns>;
 const hash = (x: number, y: number) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
 
@@ -276,22 +283,43 @@ function drawDoor(c: C, d: Door, p: DoorPose, ww: number, opt: WallView) {
     c.restore(); return;
   }
   for (const s of [-1, 1]) rect(s * h - 0.06, -ww / 2 - 0.05, 0.12, ww + 0.1, "#77716a");
+  if (opt.leaf === false && moves(d)) { c.restore(); return; }
   if (d.kind === "door" || d.kind === "double") {
     const leaves = d.kind === "double" ? [[-h, 1], [h, -1]] : [[-h, 1]], len = d.kind === "double" ? h : h * 2;
     for (const [x, dir] of leaves) {
       c.save(); c.translate(x, 0); c.scale(dir, 1); if (d.open) c.rotate(-1.35);
-      rect(0.05, -0.075, len - (d.kind === "double" ? 0.06 : 0.1), 0.15, "#a06a38", 0.04);
-      c.fillStyle = "#4b4f54"; for (const q of [0.18, 0.72]) c.fillRect(0.05 + (len - 0.12) * q, -0.075, 0.05, 0.15);
-      c.fillStyle = "#dcae45"; c.beginPath(); c.arc(len - 0.17, 0, 0.035, 0, 7); c.fill();
+      leaf(c, d.kind, len);
       c.restore();
     }
   } else if (d.kind === "window") {
     rect(-h + 0.06, -0.06, h * 2 - 0.12, 0.12, "#a9cdd4", 0.03); c.beginPath(); c.moveTo(0, -0.06); c.lineTo(0, 0.06); c.stroke();
   } else if (d.kind === "grate") {
-    c.strokeStyle = INK; c.lineWidth = 0.05; c.beginPath(); c.moveTo(-h, 0); c.lineTo(h, 0); c.stroke();
-    const n = Math.max(3, Math.round(h * 9)); for (let i = 0; i < n; i++) { c.beginPath(); c.arc(-h + 0.1 + ((h * 2 - 0.2) * i) / (n - 1), 0, 0.048, 0, 7); c.fillStyle = "#6a7078"; c.fill(); c.lineWidth = 0.024; c.stroke(); }
+    // Ein offenes Gitter steckt seitlich in der Wand, nur der Anfang schaut heraus
+    c.translate(-h, 0); if (d.open) c.scale(0.16, 1); leaf(c, d.kind, h * 2);
   }
   c.restore();
+}
+
+/** Türen, deren Blatt Foundry selbst bewegt. Geheimtüren bleiben unsichtbar. */
+export const moves = (d: Door) => d.kind === "door" || d.kind === "double" || d.kind === "grate";
+/** Ein Türblatt der Länge len, Angel im Ursprung. */
+function leaf(c: C, kind: Door["kind"], len: number) {
+  c.strokeStyle = "#231811";
+  if (kind === "grate") {
+    c.lineWidth = 0.05; c.beginPath(); c.moveTo(0, 0); c.lineTo(len, 0); c.stroke();
+    const n = Math.max(3, Math.round(len * 4.5)); for (let i = 0; i < n; i++) { c.beginPath(); c.arc(0.1 + ((len - 0.2) * i) / (n - 1), 0, 0.048, 0, 7); c.fillStyle = "#6a7078"; c.fill(); c.lineWidth = 0.024; c.stroke(); }
+    return;
+  }
+  c.beginPath(); c.roundRect(0.05, -0.075, len - (kind === "double" ? 0.06 : 0.1), 0.15, 0.02); c.fillStyle = "#a06a38"; c.fill(); c.lineWidth = 0.04; c.stroke();
+  c.fillStyle = "#4b4f54"; for (const q of [0.18, 0.72]) c.fillRect(0.05 + (len - 0.12) * q, -0.075, 0.05, 0.15);
+  c.fillStyle = "#dcae45"; c.beginPath(); c.arc(len - 0.17, 0, 0.035, 0, 7); c.fill();
+}
+/** Türblatt als freigestelltes Bild, genau so lang wie das Wandstück. Die Angel liegt links. */
+export function renderLeaf(kind: Door["kind"], len: number, ppc: number, style?: MapStyle): HTMLCanvasElement {
+  const cv = document.createElement("canvas"), W = (cv.width = Math.round(len * ppc)), H = (cv.height = Math.round(0.3 * ppc)), c = cv.getContext("2d")!;
+  const put = () => { c.setTransform(W / len, 0, 0, ppc, 0, H / 2); leaf(c, kind, len); c.setTransform(1, 0, 0, 1, 0, 0); };
+  put(); if (style && style !== "paint") { const alpha = document.createElement("canvas"); alpha.width = W; alpha.height = H; alpha.getContext("2d")!.drawImage(cv, 0, 0); applyStyle(c, style, W, H); c.globalCompositeOperation = "destination-in"; c.drawImage(alpha, 0, 0); }
+  return cv;
 }
 
 /* ---------- Elemente ---------- */
@@ -305,7 +333,11 @@ export function drawItem(c: C, it: Item, ppc: number, label = true) {
   };
   if (s.shadow) { c.globalAlpha = 0.3; put(s.shadow, d.tall * 0.8 * it.s, d.tall * it.s); c.globalAlpha = 1; }
   put(s.img, 0, 0);
-  if (label && it.label) {
+  if (label) drawLabel(c, it);
+}
+function drawLabel(c: C, it: Item) {
+  const d = prop(it.def);
+  if (d && it.label) {
     const place = d.cat === "Orte" || d.cat === "Landschaft", y = it.y + (d.h / 2) * it.s + (place ? 0.2 : 0.14);
     c.font = `700 ${place ? 0.4 : 0.27}px 'Alegreya Sans', sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
     c.lineJoin = "round"; c.strokeStyle = "rgba(244,239,222,.94)"; c.lineWidth = 0.1; c.strokeText(it.label, it.x, y); c.fillStyle = "#241c18"; c.fillText(it.label, it.x, y);
@@ -327,7 +359,7 @@ export function applyStyle(c: C, style: MapStyle | undefined, w: number, h: numb
   c.save(); for (const [op, col] of s.steps) { c.globalCompositeOperation = op; c.fillStyle = col; c.fillRect(0, 0, w, h); } c.restore();
 }
 
-export interface SceneOptions { grid: boolean; secret: boolean; static: boolean; objects: boolean; creatures: boolean }
+export interface SceneOptions { grid: boolean; secret: boolean; static: boolean; objects: boolean; creatures: boolean; leaf?: boolean }
 
 /** Alles über dem Untergrund, in Weltkoordinaten. */
 export function drawScene(c: C, doc: MapDoc, o: SceneOptions, view: Box, ppc: number) {
@@ -337,13 +369,17 @@ export function drawScene(c: C, doc: MapDoc, o: SceneOptions, view: Box, ppc: nu
     c.strokeStyle = "rgba(18,14,20,.42)"; c.lineWidth = Math.max(0.018, 1 / ppc); c.stroke(g);
   }
   const seen = (i: Item) => { const d = itemSize(i), r = Math.hypot(Math.max(d.w, (i.label?.length ?? 0) * 0.2), d.h) * i.s * 0.6 + 0.6; return hits([i.x - r, i.y - r, i.x + r, i.y + r], view); };
-  if (o.static) {
+  // Straßen und Schrift folgen ihrer Ebene, auch im Export: So entsteht eine Karte ohne Namen für die Spielenden
+  const names = layerState(doc, "labels").visible;
+  if (layerState(doc, "routes").visible) {
     // Straßen über Pfaden, Grenzen zuoberst. Flüsse gehören zum Gelände.
     for (const k of ["sail", "trail", "road", "border"]) for (const r of doc.routes ?? []) if (r.kind === k && hits(routeBox(r), view)) drawRoute(c, r);
-    drawWalls(c, doc.walls, doc.doors, { secret: o.secret }); for (const i of doc.items) if (i.layer === "static" && !isText(i) && seen(i)) drawItem(c, i, ppc);
-    for (const i of doc.items) if (isText(i) && seen(i)) drawItem(c, i, ppc);
+  }
+  if (o.static) {
+    drawWalls(c, doc.walls, doc.doors, { secret: o.secret, leaf: o.leaf }); for (const i of doc.items) if (i.layer === "static" && !isText(i) && seen(i)) drawItem(c, i, ppc, !doc.region);
     if (doc.region?.bar) drawScaleBar(c, doc);
   }
+  if (names) for (const i of doc.items) if (seen(i)) { if (isText(i)) drawItem(c, i, ppc); else if (doc.region && o.static && i.layer === "static") drawLabel(c, i); }
   if (o.objects) for (const i of doc.items) if (i.layer === "objects" && seen(i)) drawItem(c, i, ppc);
   // Kreaturen bleiben ungefärbt, damit sie in jedem Stil gut zu erkennen sind
   const { w, h } = worldSize(doc.grid); applyStyle(c, doc.style, w, h);
