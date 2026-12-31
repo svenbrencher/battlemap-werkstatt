@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { ownCats } from "./assets";
 import { active, countOf, cropped, drawSheet, dropLook, dropSkins, extent, hasSkin, isRegional, isTemplate, everything, knownSheets, likeness, look, looks, makeSheets, newLook, rememberSheets, sameSheet, saveLooks, setActive, SHEET_H, SHEET_W, skinKey, styleable, join, total, type Look, type Sheet, type Skin } from "./looks";
 import { allParts, EDGE, kindOf, LAP, part, SPAN, usedParts } from "./parts";
@@ -45,7 +46,7 @@ export function openLooks(o: { doc?: MapDoc } = {}) {
 /* ---------- Bearbeiten ---------- */
 function openLook(l: Look, fresh = false) {
   const tpl = isTemplate(l.id); const picked = new Set<string>();
-  const name = h("input", { type: "text", value: l.name, maxLength: 60 }), text = h("textarea", { rows: 8, value: l.prompt, maxLength: 4000, placeholder: "z. B. Aquarell auf rauem Papier, weiche Farbverläufe, feine Tuschekontur" });
+  const name = h("input", { type: "text", value: l.name, maxLength: 60 }), text = h("textarea", { rows: 8, value: tr(l.prompt), maxLength: 4000, placeholder: "z. B. Aquarell auf rauem Papier, weiche Farbverläufe, feine Tuschekontur" });
   const pics = h("div", { class: "stack" });
   const now = (): Look => ({ ...(look(l.id) ?? l), name: name.value.trim() || l.name, prompt: text.value.trim(), at: Date.now() });
   const d = dialog(fresh ? "Neuer Stil" : "Stil bearbeiten", h("div", { class: "stack" },
@@ -67,7 +68,7 @@ function openLook(l: Look, fresh = false) {
     const grid = h("div", { class: "pics" });
     pics.replaceChildren(h("h3", null, plural(list.length, "Bild", "Bilder")), h("p", { class: "hint" }, "Tippe an, was Dir nicht gefällt. Verworfenes gilt wieder als fehlend."), grid, h("div", { class: "row" }, del));
     for (const s of list) {
-      const el = s.id.slice(l.id.length + 1), b = h("button", { type: "button", "aria-pressed": "false", onclick: () => { picked.has(el) ? picked.delete(el) : picked.add(el); b.setAttribute("aria-pressed", String(picked.has(el))); del.disabled = !picked.size; del.textContent = picked.size ? `${plural(picked.size, "Bild", "Bilder")} verwerfen` : "Auswahl verwerfen"; } }, await skinPic(s, 140).catch(() => ""), part(el)!.name);
+      const el = s.id.slice(l.id.length + 1), b = h("button", { type: "button", "aria-pressed": "false", onclick: () => { picked.has(el) ? picked.delete(el) : picked.add(el); b.setAttribute("aria-pressed", String(picked.has(el))); del.disabled = !picked.size; del.textContent = tr(picked.size ? `${plural(picked.size, "Bild", "Bilder")} verwerfen` : "Auswahl verwerfen"); } }, await skinPic(s, 140).catch(() => ""), part(el)!.name);
       grid.append(b);
     }
   }
@@ -191,7 +192,7 @@ export function openSkinImport(start?: string) {
   }
   function review(l: Look, pages: Page[], known: Sheet[]) {
     const go = h("button", { type: "button", class: "main" }), sections = h("div", { class: "stack" });
-    const chosen = () => pages.flatMap((p) => p.found.filter((f) => f.skin && !p.off.has(f.el)).map((f) => f.skin!)), count = () => { const n = new Set(chosen().map((s) => s.id)).size; go.textContent = n ? `${plural(n, "Bild", "Bilder")} in „${l.name}“ übernehmen` : "Nichts ausgewählt"; go.disabled = !n; };
+    const chosen = () => pages.flatMap((p) => p.found.filter((f) => f.skin && !p.off.has(f.el)).map((f) => f.skin!)), count = () => { const n = new Set(chosen().map((s) => s.id)).size; go.textContent = tr(n ? `${plural(n, "Bild", "Bilder")} in „${l.name}“ übernehmen` : "Nichts ausgewählt"); go.disabled = !n; };
     const draw = () => {
       sections.replaceChildren(...pages.map((p, i) => {
         const title = (s: Sheet) => `${s.ids.length}: ${s.ids.slice(0, 3).map((x) => part(x)?.name ?? "?").join(", ")}${s.ids.length > 3 ? " …" : ""}`;

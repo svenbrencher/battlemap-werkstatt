@@ -1,3 +1,4 @@
+import { locale, tr } from "./i18n";
 import { floorPart } from "./parts";
 import { assets, cleanTag, floorAssets, isFav, layerFor, ownCats, propAssets, recent, removeAsset, saveAssets, sets, type Asset } from "./assets";
 import { active, lacking } from "./looks";
@@ -44,12 +45,12 @@ const partOf = (f: Filter, id: string) => (f.floors ? floorPart(id) : id);
 /** Treffer für Ablage, Tag und Suche. Eine Suche geht immer durch die ganze Bibliothek. */
 export function find(f: Filter): Entry[] {
   const q = f.query.trim().toLowerCase().replace(/^#/, ""), all = entries(f), rec = recent(), order = [...stdCats(f), ...ownCats(f.floors)];
-  let l = q ? all.filter((e) => [e.name, e.cat, e.own?.setName ?? "", ...(e.own?.tags ?? [])].some((t) => t.toLowerCase().includes(q)))
+  let l = q ? all.filter((e) => [e.name, e.cat, tr(e.name), tr(e.cat), e.own?.setName ?? "", ...(e.own?.tags ?? [])].some((t) => t.toLowerCase().includes(q)))
     : f.view === "alle" ? all : f.view === "eigene" ? all.filter((e) => e.own) : f.view === "fehlt" ? all.filter((e) => lacking(partOf(f, e.id))) : f.view === "fav" ? all.filter((e) => isFav(e.id)) : f.view === "neu" ? rec.flatMap((id) => all.find((e) => e.id === id) ?? [])
     : f.view.startsWith("set:") ? all.filter((e) => e.own?.set === f.view.slice(4)) : all.filter((e) => e.cat === f.view.slice(4));
   if (f.tag) l = l.filter((e) => e.own?.tags?.includes(f.tag));
   const area = (e: Entry) => (e.own ? e.own.w * e.own.h : sizes.get(e.id) ?? 0);
-  if (sort === "name") l = [...l].sort((a, b) => a.name.localeCompare(b.name, "de"));
+  if (sort === "name") l = [...l].sort((a, b) => tr(a.name).localeCompare(tr(b.name), locale()));
   else if (sort === "new") l = [...l].sort((a, b) => (b.own?.created ?? 0) - (a.own?.created ?? 0));
   else if (sort === "size") l = [...l].sort((a, b) => area(a) - area(b));
   else if (f.view !== "neu" && !f.view.startsWith("set:")) l = [...l].sort((a, b) => rank(order, a.cat) - rank(order, b.cat));
@@ -61,7 +62,7 @@ const sizes = new Map(allProps().map((p) => [p.id, p.w * p.h]));
 /** Tags der gewählten Ablage, häufige zuerst. */
 export function tagsOf(f: Filter): string[] {
   const n = new Map<string, number>(); for (const e of find({ ...f, tag: "" })) for (const t of e.own?.tags ?? []) n.set(t, (n.get(t) ?? 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "de")).map((x) => x[0]);
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], locale())).map((x) => x[0]);
 }
 
 /** Auswahlfeld der Ablagen. Auf iPhone und iPad öffnet es die gewohnte Systemliste, die auch lange Listen verträgt. */
@@ -131,8 +132,8 @@ export function openLibrary(o: Browse) {
     sync();
   }
   function tag() {
-    const l = chosen(), has = [...new Set(l.flatMap((a) => a.tags ?? []))].sort((a, b) => a.localeCompare(b, "de")), off = new Set<string>();
-    const all = [...new Set((f.floors ? floorAssets() : propAssets()).flatMap((a) => a.tags ?? []))].filter((t) => !has.includes(t)).sort((a, b) => a.localeCompare(b, "de"));
+    const l = chosen(), has = [...new Set(l.flatMap((a) => a.tags ?? []))].sort((a, b) => a.localeCompare(b, locale())), off = new Set<string>();
+    const all = [...new Set((f.floors ? floorAssets() : propAssets()).flatMap((a) => a.tags ?? []))].filter((t) => !has.includes(t)).sort((a, b) => a.localeCompare(b, locale()));
     const field = h("input", { type: "text", placeholder: "z. B. Taverne, kaputt", autocapitalize: "off", maxLength: 200 });
     const row = (list: string[], on: (t: string, b: HTMLElement) => void, pressed: boolean) => h("div", { class: "tags" }, list.map((t) => { const b: HTMLElement = h("button", { type: "button", "aria-pressed": String(pressed), onclick: () => on(t, b) }, `#${t}`); return b; }));
     const q = dialog("Tags", h("div", { class: "stack" },

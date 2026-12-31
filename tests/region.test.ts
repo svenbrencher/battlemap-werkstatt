@@ -1,8 +1,9 @@
+import { rollName } from "../src/names";
 import { describe, expect, it } from "vitest";
 import { foundryScene } from "../src/foundry";
 import { createMap, PRESETS } from "../src/presets";
 import { prop } from "../src/props";
-import { itemSize, lineLength, nearRoute, num, rollName, smooth, terrainAt, warp } from "../src/region";
+import { itemSize, lineLength, nearRoute, num, smooth, terrainAt, warp } from "../src/region";
 import { crossings, joinAt, joints } from "../src/ways";
 import { travel, tripOf, TRIPS } from "../src/travel";
 import { parseMap } from "../src/store";

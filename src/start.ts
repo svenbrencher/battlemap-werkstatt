@@ -1,3 +1,5 @@
+import { language, locale, raw, tr } from "./i18n";
+import { openLanguages } from "./langui";
 import { openThemes } from "./themes";
 import { parseAssets, saveAssets } from "./assets";
 import { active, lookTag } from "./looks";
@@ -45,7 +47,7 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
   const pictures = async () => {
     const t = ++round;
     for (const { p, pic } of buttons) {
-      const key = `${p.id}|${lookTag()}`; let c = thumbs.get(key); if (t !== round) return;
+      const key = `${p.id}|${lookTag()}|${language().code}`; let c = thumbs.get(key); if (t !== round) return;
       if (!c) { await new Promise((r) => setTimeout(r, 16)); if (!alive || t !== round) return; c = renderMap(createMap(p, "none", 24, 16, true), 24, { ground: true, grid: false, secret: false, static: true, objects: true, creatures: false }); thumbs.set(key, c); }
       pic.replaceChildren(c);
     }
@@ -76,7 +78,7 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
     if (!alive) return;
     saved.hidden = !list.length;
     saved.replaceChildren(h("h2", null, "Weiterzeichnen"), h("div", { class: "strip" }, list.map((m) => h("div", { class: "card" },
-      h("button", { type: "button", class: "openmap", onclick: () => open(m.doc) }, h("img", { src: m.thumb, alt: "", draggable: false }), h("strong", null, m.name), h("span", null, new Date(m.updated).toLocaleString("de-DE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))),
+      h("button", { type: "button", class: "openmap", onclick: () => open(m.doc) }, h("img", { src: m.thumb, alt: "", draggable: false }), h("strong", null, raw(m.name)), h("span", null, new Date(m.updated).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))),
       h("button", { type: "button", class: "ico", "aria-label": `${m.name} löschen`, onclick: () => {
         const d = dialog("Karte löschen", h("p", null, `„${m.name}“ wird von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.`), h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: async () => { await deleteMap(m.id); d.close(); load(); } }, "Karte löschen"), h("button", { type: "button", onclick: () => d.close() }, "Behalten")));
       } }, icon("trash"))))));
@@ -93,7 +95,7 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
   void load().then(redo);
   const refresh = () => void load().then(redo), sync = syncButton(); addEventListener("sync-data", refresh);
   const styleName = () => `Stil: ${active()?.name ?? "Standard"}`, style = h("button", { type: "button", onclick: () => openLooks() }, styleName());
-  const restyle = () => { style.textContent = styleName(); void pictures(); refresh(); }; addEventListener("look", restyle);
+  const restyle = () => { style.textContent = tr(styleName()); void pictures(); refresh(); }; addEventListener("look", restyle);
 
   const pick = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async () => {
     const f = pick.files?.[0]; pick.value = ""; if (!f) return;
@@ -112,8 +114,10 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
 
   const looks = h("button", { type: "button", onclick: () => openThemes() }, "Aussehen");
 
+  const lang = h("button", { type: "button", class: "withicon", "aria-label": `Sprache: ${language().name}`, onclick: () => openLanguages() }, icon("globe"), raw(language().name));
+
   root.replaceChildren(h("main", { class: "start" },
-    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("div", { class: "row" }, sync.el, style, looks, h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen")), pick),
+    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("div", { class: "row" }, sync.el, style, looks, lang, h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen")), pick),
     saved, h("section", null, h("h2", null, "Neue Karte"), h("div", { class: "bench" }, sheets, form))));
   return () => { alive = false; sync.stop(); removeEventListener("sync-data", refresh); removeEventListener("look", restyle); };
 }

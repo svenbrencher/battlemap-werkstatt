@@ -1,3 +1,4 @@
+import { german, tr } from "./i18n";
 import { assets, layerFor, removeAsset, saveAssets, type Asset } from "./assets";
 import { catSelect, splitTags, usedOn } from "./library";
 import { CATEGORIES, PROPS, type Category } from "./props";
@@ -13,7 +14,9 @@ const MAX_AREA = 6_000_000, MAX_SPRITE = 640;
 const memo = { theme: THEMES[0].name, text: THEMES[0].items.join("\n") };
 try { Object.assign(memo, JSON.parse(localStorage.getItem("prompt-2") ?? "{}")); } catch { /* Vorgabe genügt */ }
 const remember = () => { try { localStorage.setItem("prompt-2", JSON.stringify(memo)); } catch { /* privates Fenster */ } };
-const lines = () => memo.text.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 16);
+/** Unveränderte Beispiele erscheinen in der Sprache der App. */
+const shown = () => memo.text.split("\n").map(tr).join("\n");
+const lines = () => shown().split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 16);
 
 const KEYS: [RegExp, Category, number][] = [
   [/fackel/, "Lampen", 0.7], [/stehlampe|kronleuchter|laternenpfahl|kohlebecken|feuerschale/, "Lampen", 1], [/leuchter|laterne|lampe|lampion|kerze/, "Lampen", 0.6], [/leucht\w*pilz|leucht\w*kristall/, "Lampen", 1],
@@ -24,7 +27,7 @@ const KEYS: [RegExp, Category, number][] = [
 ];
 /** Schätzt Kategorie und Länge aus dem Namen; beides bleibt änderbar. */
 export function guess(name: string): { cat: Category; size: number } {
-  const n = name.toLowerCase(), p = PROPS.find((q) => q.name.toLowerCase() === n); if (p) return { cat: p.cat, size: Math.max(p.w, p.h) };
+  const n = german(name).toLowerCase(), p = PROPS.find((q) => q.name.toLowerCase() === n); if (p) return { cat: p.cat, size: Math.max(p.w, p.h) };
   const k = KEYS.find(([r]) => r.test(n)); return k ? { cat: k[1], size: k[2] } : { cat: "Gegenstände", size: 1 };
 }
 
@@ -60,8 +63,8 @@ export function openImport(done: (set: string) => void) {
 
   function stepSource() {
     const out = h("p", { class: "prompt" }), count = h("small", null);
-    const show = () => { const l = lines(); out.textContent = sheetPrompt(l.length ? l : THEMES[0].items); count.textContent = l.length > 9 ? `${l.length} Objekte. Ab 10 überlappen sie sich leichter.` : `${l.length} Objekte, höchstens 9 sind sinnvoll.`; };
-    const area = h("textarea", { rows: 7, value: memo.text, "aria-label": "Objekte, eines pro Zeile", oninput: () => { memo.text = area.value; remember(); show(); } });
+    const show = () => { const l = lines(); out.textContent = sheetPrompt(l.length ? l : THEMES[0].items); count.textContent = tr(l.length > 9 ? `${l.length} Objekte. Ab 10 überlappen sie sich leichter.` : `${l.length} Objekte, höchstens 9 sind sinnvoll.`); };
+    const area = h("textarea", { rows: 7, value: shown(), "aria-label": "Objekte, eines pro Zeile", oninput: () => { memo.text = area.value; remember(); show(); } });
     show();
     body.replaceChildren(
       h("div", { class: "two" },
@@ -70,7 +73,7 @@ export function openImport(done: (set: string) => void) {
           h("button", { type: "button", class: "main big", onclick: () => file.click() }, "Bild wählen"),
           h("p", { class: "hint" }, "Am Mac geht auch Hineinziehen oder Einfügen mit ⌘V.")),
         h("section", { class: "stack" }, h("h3", null, "Neues Set erzeugen"),
-          h("label", { class: "field" }, h("span", null, "Thema"), h("select", { onchange: (e: Event) => { const t = THEMES.find((x) => x.name === (e.target as HTMLSelectElement).value)!; memo.theme = t.name; memo.text = t.items.join("\n"); area.value = memo.text; remember(); show(); } }, THEMES.map((t) => h("option", { value: t.name, selected: t.name === memo.theme }, t.name)))),
+          h("label", { class: "field" }, h("span", null, "Thema"), h("select", { onchange: (e: Event) => { const t = THEMES.find((x) => x.name === (e.target as HTMLSelectElement).value)!; memo.theme = t.name; memo.text = t.items.join("\n"); area.value = shown(); remember(); show(); } }, THEMES.map((t) => h("option", { value: t.name, selected: t.name === memo.theme }, t.name)))),
           h("label", { class: "field" }, h("span", null, "Objekte, eines pro Zeile"), area, count),
           out,
           h("p", { class: "hint" }, "In Firefly das Modell Gemini (Nano Banana) wählen. Es trifft die Draufsicht am besten. Seitenverhältnis 1:1."),

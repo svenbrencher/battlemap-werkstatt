@@ -1,3 +1,4 @@
+import { locale } from "./i18n";
 import { uid, type MapDoc } from "./types";
 
 /*
@@ -112,7 +113,7 @@ export interface Memory { base: Listing; gone: Set<string> }
 export interface Result { changed: number; sent: number; copies: string[]; unread: number; again: boolean }
 
 const blob = (path: string, x: { content: string } | { sha: string | null }): Entry => ({ path, mode: "100644", type: "blob", ...x });
-const when = (t: number) => new Date(t).toLocaleString("de-DE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = (t: number) => new Date(t).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export async function syncOnce(cfg: Config, dev: Local, mem: Memory): Promise<Result> {
   const api = new Repo(cfg), texts = await dev.read(), here: Listing = new Map();

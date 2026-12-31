@@ -1,9 +1,10 @@
+import { dec, tr } from "./i18n";
 import { bundle } from "./assets";
 import { foundryScene, type TileSpec } from "./foundry";
 import { worldSize } from "./grid";
 import { lacking, lookTag, active } from "./looks";
 import { openSheets } from "./lookui";
-import { MACRO } from "./macro";
+import { macroText } from "./macro";
 import { prop } from "./props";
 import { num, UNIT } from "./region";
 import { moves, renderLeaf, renderMap, renderProp } from "./render";
@@ -55,7 +56,7 @@ export function openExport(doc: MapDoc) {
   const check = (k: "grid" | "creatures" | "doors", label: string, hint: string) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: store[k], onchange: (e: Event) => { store[k] = (e.target as HTMLInputElement).checked; change(); } }), h("span", null, label, h("small", null, hint)));
 
   async function build(btn: HTMLButtonElement) {
-    btn.disabled = true; btn.textContent = "Karte wird gezeichnet …"; await new Promise((r) => setTimeout(r, 40));
+    btn.disabled = true; btn.textContent = tr("Karte wird gezeichnet …"); await new Promise((r) => setTimeout(r, 40));
     try {
       await document.fonts.load("700 20px 'Alegreya Sans'");
       const lum = filterOf(doc)?.lum ?? 1, dim = store.night === "image" || lum >= 0.98, scene = dim ? doc : { ...doc, dark: Math.max(doc.dark ?? 0, 1 - lum) };
@@ -74,15 +75,15 @@ export function openExport(doc: MapDoc) {
     body.replaceChildren();
     if (result) {
       const r = result, path = [store.folder.trim().replace(/^\/+|\/+$/g, ""), file()].filter(Boolean).join("/"), scene = JSON.stringify(foundryScene(r.doc, r.ppc, path), null, 1);
-      const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`, code = h("textarea", { rows: 5, readOnly: true, value: MACRO, "aria-label": "Makro", spellcheck: false });
+      const count = (n: number, one: string, many: string) => tr(`${n} ${n === 1 ? one : many}`), code = h("textarea", { rows: 5, readOnly: true, value: macroText(), "aria-label": "Makro", spellcheck: false });
       body.append(
-        h("p", null, `Fertig: Kartenbild mit ${Math.round(w * r.ppc)} × ${Math.round(hh * r.ppc)} Pixeln${doc.region ? `, ein Feld entspricht ${num(doc.region.per)} ${UNIT[doc.region.unit]}` : `, ${count(r.tiles, "bewegliches Tile", "bewegliche Tiles")}, ${count((doc.lights ?? []).length, "Licht", "Lichter")}`}. Das Paket hat ${(r.pack.size / 1e6).toFixed(1).replace(".", ",")} MB.`),
+        h("p", null, `Fertig: Kartenbild mit ${Math.round(w * r.ppc)} × ${Math.round(hh * r.ppc)} Pixeln${doc.region ? `, ein Feld entspricht ${num(doc.region.per)} ${UNIT[doc.region.unit]}` : `, ${count(r.tiles, "bewegliches Tile", "bewegliche Tiles")}, ${count((doc.lights ?? []).length, "Licht", "Lichter")}`}. Das Paket hat ${dec((r.pack.size / 1e6).toFixed(1))} MB.`),
         h("div", { class: "row" }, h("button", { type: "button", class: "main", onclick: () => deliver(r.pack, `${slug(doc.name)}.foundry.json`) }, "Foundry-Paket sichern"), h("button", { type: "button", onclick: () => deliver(r.img, file()) }, "Nur Bild sichern")),
         h("h3", null, "Karte in Foundry einlesen"),
         h("p", null, "Klicke in Foundry auf das Makro „Battlemap einlesen“ und wähle das Paket. Es lädt alle Bilder hoch und legt eine neue Szene an."),
         h("details", { open: !localStorage.getItem("makro") }, h("summary", null, "Makro einmalig einrichten"),
           h("ol", null, h("li", null, "Kopiere das Makro."), h("li", null, "Klicke in Foundry auf einen leeren Platz der Makroleiste."), h("li", null, "Nenne es „Battlemap einlesen“, wähle den Typ „Skript“, füge den Text ein und speichere.")),
-          code, h("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(MACRO); toast("Makro kopiert."); try { localStorage.setItem("makro", "1"); } catch { /* privates Fenster */ } } catch { code.select(); toast("Kopieren ist gesperrt. Der Text ist markiert, kopiere ihn von Hand."); } } }, "Makro kopieren")),
+          code, h("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(macroText()); toast("Makro kopiert."); try { localStorage.setItem("makro", "1"); } catch { /* privates Fenster */ } } catch { code.select(); toast("Kopieren ist gesperrt. Der Text ist markiert, kopiere ihn von Hand."); } } }, "Makro kopieren")),
         h("details", null, h("summary", null, "Ohne Makro importieren"),
           r.tiles ? h("p", null, "Auf diesem Weg fehlen die beweglichen Tiles. Stelle Möbel und Gegenstände vorher auf „Ins Bild“.") : null,
           r.leaves ? h("p", null, "Auch die Türblätter fehlen dann. Schalte vorher „Türen in Foundry beweglich“ aus.") : null,

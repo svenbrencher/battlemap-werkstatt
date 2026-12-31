@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { gridFor, worldSize } from "./grid";
 import { prop, type Category } from "./props";
 import { smooth } from "./region";
@@ -16,7 +17,7 @@ class Plan {
   door(x: number, y: number, kind: DoorKind = "door", len = 1) { const n = nearestOnWalls(this.doc.walls, this.at(x, y)); if (n) this.doc.doors.push({ id: uid(), wall: n.wall.id, seg: n.seg, pos: n.pos, len, kind, open: false }); return this; }
   way(kind: RouteKind, ...p: Pt[]) { (this.doc.routes ??= []).push({ id: uid(), kind, pts: p.map((q) => this.at(...q)), ...(kind === "river" ? { w: 2 } : {}) }); return this; }
   /** Ort mit Namen oder, bei „t-…“, reine Schrift. */
-  name(def: string, label: string, x: number, y: number, s = 1, deg = 0) { this.put(def, x, y, deg, s); this.doc.items[this.doc.items.length - 1].label = label; return this; }
+  name(def: string, label: string, x: number, y: number, s = 1, deg = 0) { this.put(def, x, y, deg, s); this.doc.items[this.doc.items.length - 1].label = tr(label); return this; }
   put(def: string, x: number, y: number, deg = 0, s = 1) { const d = prop(def)!, [X, Y] = this.at(x, y); this.doc.items.push({ id: uid(), def, layer: d.layer, x: X, y: Y, s, rot: (deg * Math.PI) / 180, flip: false }); return this; }
 }
 export interface Preset {
@@ -102,7 +103,7 @@ export const SIZES = [
 export function createMap(preset: Preset, kind: GridKind, w: number, h: number, filled: boolean): MapDoc {
   const now = Date.now(), grid = gridFor(kind, w, h);
   const on = () => ({ visible: true, locked: false });
-  const doc: MapDoc = { version: 1, id: uid(), name: preset.name, preset: preset.id, created: now, updated: now, grid, base: preset.base, ground: [], walls: [], doors: [], items: [], layers: { ground: on(), static: on(), objects: on(), creatures: on() } };
+  const doc: MapDoc = { version: 1, id: uid(), name: tr(preset.name), preset: preset.id, created: now, updated: now, grid, base: preset.base, ground: [], walls: [], doors: [], items: [], layers: { ground: on(), static: on(), objects: on(), creatures: on() } };
   if (preset.region) Object.assign(doc, { region: { per: 10, unit: "km", bar: true }, routes: [] });
   if (filled) {
     const s = worldSize(grid);

@@ -38,6 +38,8 @@ Lampen und Feuer bringen beim Setzen ihr Licht mit; es wandert mit dem Element u
 
 Unter *Ansicht* stellst Du ein, wie weich Geländearten ineinander übergehen.
 
+Die Sprache wählst Du auf der Startseite oder unter *Ansicht*. Eingebaut sind Deutsch und Englisch. Für weitere Sprachen: Sprachdatei sichern, die rechte Seite übersetzen, `code` und `name` eintragen, wieder einlesen.
+
 Karten liegen im Browser des jeweiligen Geräts. Andere Geräte bekommen sie über den Geräte-Sync oder als Kartendatei (*Exportieren → Kartendatei sichern*).
 
 ## Regionalkarten
@@ -139,3 +141,7 @@ npm run build
 2. **Bibliothek**: steht. Sprite-Sheet-Import, eigene Sets, Favoriten, Kartenstile, Prompt-Vorlage.
 3. **Prompts**: optional direkte Bilderzeugung aus der App.
 4. **Ausbau**: Licht, Wandhöhe, Zäune, Möbel als Foundry-Tiles, Geräte-Sync, Regionalkarten, Gruppen, Ablagen, Lampen, eigene Böden und bewegliche Türen sind fertig.
+
+## Texte und Sprachen im Code
+
+Texte stehen auf Deutsch im Quelltext und sind zugleich der Schlüssel in `src/lang/en.json`. `h()`, `toast()` und Kartenbeschriftungen schlagen sie dort nach, Namen aus Karten gehen als `raw()` unübersetzt hinein. Aus `${n} Elemente` wird der Schlüssel `{0} Elemente`. `npx vitest run` meldet jeden Text, der in `en.json` fehlt. Eine fest eingebaute Sprache braucht eine weitere JSON-Datei in `src/lang/` und einen Eintrag in `BUILTIN` (`src/i18n.ts`).

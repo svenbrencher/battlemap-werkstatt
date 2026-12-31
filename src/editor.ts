@@ -1,3 +1,4 @@
+import { dec, tr } from "./i18n";
 import { boxOf, canDrop, circle, dropPoint, flatten, reshape, splitWall, within } from "./shape";
 import { filterOf } from "./sun";
 import { cellAt, snapItem, snapVertex, worldSize } from "./grid";
@@ -48,7 +49,7 @@ type Gesture =
   | { k: "scale"; orig: Item; d0: number }
   | { k: "spin" | "grow"; list: Item[]; c: Pt; start: Pt };
 
-const num = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
+const num = (n: number) => dec(Math.round(n * 10) / 10);
 const LODS = [32, 64, 128], CHUNK = 512;
 interface Chunk { cv: HTMLCanvasElement; dirty: boolean; used: number }
 
@@ -903,7 +904,7 @@ export class Editor {
     const t = line ? `${f(Math.hypot(w, h))} Felder` : `${f(w)} × ${f(h)} Felder`;
     this.tag(c, t, (b[0] + b[2]) / 2, b[1]);
   }
-  private tag(c: CanvasRenderingContext2D, t: string, wx: number, wy: number) {
+  private tag(c: CanvasRenderingContext2D, t: string, wx: number, wy: number) { t = tr(t);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.font = "700 16px 'Alegreya Sans', sans-serif";
     const m = c.measureText(t).width + 20, x = Math.max(m / 2 + 6, Math.min(this.size.w - m / 2 - 6, this.view.x + wx * this.view.z)), y = Math.max(24, this.view.y + wy * this.view.z - 24);
     c.fillStyle = PICK_EDGE; c.beginPath(); c.roundRect(x - m / 2, y - 14, m, 28, 6); c.fill(); c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(t, x, y + 1);

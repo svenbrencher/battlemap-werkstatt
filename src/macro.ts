@@ -1,3 +1,5 @@
+import { tr } from "./i18n";
+
 /**
  * Läuft in Foundry, nicht in der Werkstatt. Lädt alle Bilder eines Pakets hoch und legt die Szene an.
  * Von Hand müsste man sonst jedes Möbelstück einzeln in den Dateibrowser laden.
@@ -40,3 +42,6 @@ try {
   ui.notifications.error("Battlemap: " + e.message, { permanent: true });
 }
 `;
+const TEXTS = ["Nur die Spielleitung kann Karten einlesen.", "Battlemap einlesen", "Wähle das Foundry-Paket aus der Battlemap-Werkstatt.", "Einlesen", "Das ist kein Foundry-Paket aus der Battlemap-Werkstatt.", "Bilder werden hochgeladen.", "Hochladen von", "ist fehlgeschlagen.", "Die Szene", "ist fertig."];
+/** Das Makro mit Meldungen in der Sprache der App. */
+export const macroText = () => TEXTS.reduce((m, t) => m.replace(new RegExp(`(["> ])${t.replace(/[.]/g, "\\.")}(?=[" <])`, "g"), (_, a) => a + tr(t).replace(/["\\]/g, "")), MACRO);

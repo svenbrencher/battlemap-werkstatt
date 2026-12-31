@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { worldSize } from "./grid";
 import { renderMap } from "./render";
 import { gridAfter, MAX, MIN, resized, shiftOf, stepOf, type Edges } from "./resize";
@@ -28,8 +29,8 @@ export function openSize(doc: MapDoc, apply: (d: MapDoc) => void) {
     c.globalAlpha = 0.25; c.drawImage(pic, dx, dy, old.w, old.h); c.globalAlpha = 1; c.fillStyle = col("--raise"); c.fillRect(0, 0, n.w, n.h);
     c.save(); c.beginPath(); c.rect(0, 0, n.w, n.h); c.clip(); c.drawImage(pic, dx, dy, old.w, old.h); c.restore();
     c.lineWidth = 4 / k; c.strokeStyle = col("--accent"); c.strokeRect(0, 0, n.w, n.h);
-    info.replaceChildren(h("strong", null, sizeText({ grid: next })), same ? "" : `, bisher ${sizeText(doc)}`); go.disabled = same;
-    warn.textContent = r.lost ? (r.lost === 1 ? "Ein Teil liegt dann außerhalb und fällt weg." : `${r.lost} Teile liegen dann außerhalb und fallen weg.`) : "";
+    info.replaceChildren(h("strong", null, sizeText({ grid: next })), same ? "" : tr(`, bisher ${sizeText(doc)}`)); go.disabled = same;
+    warn.textContent = tr(r.lost ? (r.lost === 1 ? "Ein Teil liegt dann außerhalb und fällt weg." : `${r.lost} Teile liegen dann außerhalb und fallen weg.`) : "");
   }
   const d = dialog("Kartengröße", h("div", { class: "stack" }, h("div", { class: "resize" }, ...SIDES.map(step), cv), info, warn, h("div", { class: "row" }, go, h("button", { type: "button", onclick: () => d.close() }, "Abbrechen"))));
   draw();

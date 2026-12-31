@@ -1,3 +1,5 @@
+import { tr } from "./i18n";
+
 /** Themen als Starthilfe. Neun Objekte, benannt nach ihrer Oberseite: So hielten Bildmodelle Draufsicht und Abstand am besten ein.
  * Reihenfolge = Leserichtung im Bild, so ordnet der Import die Namen zu. */
 export const THEMES: { name: string; items: string[] }[] = [
@@ -16,8 +18,10 @@ const WORDS = ["null", "ein", "zwei", "drei", "vier", "fünf", "sechs", "sieben"
  */
 export function sheetPrompt(items: string[]): string {
   const n = items.length, cols = n <= 4 ? 2 : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols);
-  return `Orthografische Draufsicht senkrecht von oben, wie Spielsteine auf einem Grundriss: ${WORDS[n] ?? n} einzelne Fantasy-Requisiten, von denen nur die Oberseite zu sehen ist. ${WORDS[rows][0].toUpperCase()}${WORDS[rows].slice(1)} Reihen zu ${n % cols ? "höchstens " : ""}${WORDS[cols]} Objekten, jedes klein und mittig in seinem eigenen Feld, rundum breiter leerer Abstand. Von links nach rechts, von oben nach unten: ${items.join(", ")}. Flaches, neutral weißes, schattenfreies Licht, natürliche Materialfarben. Durchgehend einfarbiger, glatter Hintergrund in reinem Magenta #FF00FF. Handgemalte Spielgrafik für Battlemaps, klare dunkle Konturen, einheitlicher Stil.`;
+  const size = (k: number) => tr(WORDS[k] ?? String(k)), many = size(rows), rest = n % cols ? tr(`höchstens ${WORDS[cols]}`) : size(cols);
+  return tr(PROPS_PROMPT).replace(/\{(\d)\}/g, (_, i) => [size(n), many[0].toUpperCase() + many.slice(1), rest, items.map(tr).join(", ")][Number(i)]);
 }
+const PROPS_PROMPT = `Orthografische Draufsicht senkrecht von oben, wie Spielsteine auf einem Grundriss: {0} einzelne Fantasy-Requisiten, von denen nur die Oberseite zu sehen ist. {1} Reihen zu {2} Objekten, jedes klein und mittig in seinem eigenen Feld, rundum breiter leerer Abstand. Von links nach rechts, von oben nach unten: {3}. Flaches, neutral weißes, schattenfreies Licht, natürliche Materialfarben. Durchgehend einfarbiger, glatter Hintergrund in reinem Magenta #FF00FF. Handgemalte Spielgrafik für Battlemaps, klare dunkle Konturen, einheitlicher Stil.`;
 
 /* ---------- Stile ---------- */
 export const STYLE_RENDER = "Realistisches, hochwertiges 3D-Rendering mit physikalisch korrekten Materialien. Holz mit sichtbarer Maserung, Kratzern und abgenutzten Kanten, geschmiedetes Eisen mit Hammerspuren und leichtem Rost, rauer Naturstein, gewebter Stoff mit Falten, dichtes Laub aus einzelnen Blättern. Natürliche, leicht gedämpfte Farben. Feine Schattierung nur innerhalb der Objekte, damit Tiefe entsteht. Keine gezeichneten Konturlinien.";
@@ -29,10 +33,10 @@ export function commonPrompt(style: string, o: { regional: boolean; surfaces: bo
     "Wandle die angehängten Bilder in einen neuen Grafikstil um. Gib jedes als eigenes Bild aus.",
     "Behalte exakt bei: Anzahl, Reihenfolge, Position, Größe, Ausrichtung und Umriss jedes Objekts sowie das Seitenverhältnis 4:3. Ändere nur Material, Oberfläche und Zeichenweise.",
     ...(o.surfaces ? ["Quadratische Flächen sind Bodenmuster, waagerechte Streifen sind Mauern und Türen von oben. Behalte ihr Muster und ihre Fugen genau an derselben Stelle. Fülle sie gleichmäßig bis an die Kante, ohne Rahmen, Helligkeitsverlauf oder zusätzliche Gegenstände."] : []),
-    `Stil: ${style.trim()}`,
+    `${tr("Stil:")} ${tr(style.trim())}`,
     o.regional ? "Kamera: Behalte die flache Vorderansicht jedes Kartensymbols bei, ohne räumliche Drehung." : "Kamera: streng senkrecht von oben, orthografisch, ohne Perspektive. Es sind keine Seitenflächen zu sehen.",
     "Licht: weiches, gleichmäßiges Licht direkt von oben. Kein Schatten auf dem Hintergrund, kein Lichtschein um Flammen, Lampen oder Kristalle.",
     "Hintergrund: durchgehend einfarbig reines Magenta #FF00FF, ohne Verlauf, Struktur oder Spiegelung. Kein Magenta-Farbstich auf den Objekten.",
     "Keine Texte, Ziffern, Rahmen, Rasterlinien oder zusätzlichen Objekte.",
-  ].join("\n\n");
+  ].map(tr).join("\n\n");
 }

@@ -1,3 +1,4 @@
+import { locale, tr } from "./i18n";
 import { dropAsset, parseAssets, saveAssets } from "./assets";
 import { connect, syncOnce, SyncError, type Config, type Local, type Memory } from "./github";
 import { dropLooks, parseLook, refreshLooks, saveLooks } from "./looks";
@@ -107,7 +108,7 @@ async function run() {
       if (r.again) syncSoon();
       const bad = r.unread + skipped();
       if (bad) show("error", `${bad} ${bad === 1 ? "Datei ist" : "Dateien sind"} nicht lesbar und ${bad === 1 ? "bleibt" : "bleiben"} unverändert. Lade die Werkstatt neu, falls sie auf einem Gerät älter ist.`);
-      else show("ok", new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }));
+      else show("ok", new Date().toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }));
       return;
     } catch (e) {
       keep(); const s = e instanceof SyncError ? e : null;
@@ -124,7 +125,7 @@ setInterval(() => { if (document.visibilityState === "visible" && !timer && !run
 addEventListener("online", () => void syncNow());
 
 export function syncButton(): { el: HTMLElement; stop: () => void } {
-  const el = h("button", { type: "button", class: "sync", onclick: openSync }), draw = () => { el.textContent = label(); el.dataset.kind = state.kind; };
+  const el = h("button", { type: "button", class: "sync", onclick: openSync }), draw = () => { el.textContent = tr(label()); el.dataset.kind = state.kind; };
   draw(); watchers.add(draw); return { el, stop: () => watchers.delete(draw) };
 }
 
@@ -164,7 +165,7 @@ function openSync() {
           const c = await connect(key.value.trim(), repo.value);
           if (cfg && (cfg.owner !== c.owner || cfg.repo !== c.repo)) { localStorage.removeItem(BASE); localStorage.removeItem(GONE); }
           put(CONF, c); renew = false; void syncNow(); draw();
-        } catch (x) { err.textContent = x instanceof SyncError ? x.message : "Dieser Browser erlaubt kein Speichern."; go.disabled = false; }
+        } catch (x) { err.textContent = tr(x instanceof SyncError ? x.message : "Dieser Browser erlaubt kein Speichern."); go.disabled = false; }
       } }, h("label", { class: "field" }, h("span", null, "Repo"), repo), h("label", { class: "field" }, h("span", null, "Zugangsschlüssel"), key), err, h("div", { class: "row" }, go)),
       h("p", { class: "hint" }, "Der Schlüssel bleibt im Browser dieses Geräts und geht nur an GitHub. Erzeuge am besten je Gerät einen eigenen, dann kannst Du ihn dort einzeln sperren."));
   };

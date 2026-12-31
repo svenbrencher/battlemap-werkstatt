@@ -1,3 +1,4 @@
+import { dec, tr } from "./i18n";
 import { cellAt, cellPoly, worldSize } from "./grid";
 import { noise, rng } from "./noise";
 import { blendInto, SOFT } from "./blend";
@@ -273,24 +274,13 @@ export function drawText(c: C, i: Item) {
 
 /* ---------- Maßstab und Reise ---------- */
 
-export const num = (n: number) => String(n >= 20 ? Math.round(n) : Math.round(n * 10) / 10).replace(".", ",");
+export const num = (n: number) => dec(n >= 20 ? Math.round(n) : Math.round(n * 10) / 10);
 const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
 export function drawScaleBar(c: C, doc: MapDoc) {
   const r = doc.region!, { w, h } = worldSize(doc.grid), want = Math.min(6, w * 0.2) * r.per, part = [...NICE].reverse().find((x) => x * 2 <= want) ?? r.per / 2, L = part / r.per, x = 0.8, y = h - 0.75;
   c.save(); c.fillStyle = "rgba(243,231,198,.88)"; c.strokeStyle = INK; c.lineWidth = 0.035; c.beginPath(); c.roundRect(x - 0.4, y - 0.66, L * 2 + (r.unit === "mi" ? 2.1 : 1.5), 1.05, 0.08); c.fill(); c.stroke();
   for (let i = 0; i < 4; i++) { c.fillStyle = i % 2 ? "#f6eccd" : INK; c.fillRect(x + (i * L) / 2, y, L / 2, 0.14); } c.lineWidth = 0.028; c.strokeRect(x, y, L * 2, 0.14);
-  c.fillStyle = INK; c.textAlign = "center"; c.textBaseline = "alphabetic"; for (const i of [0, 1, 2]) { c.save(); c.translate(x + i * L, y - 0.13); c.scale(0.0036, 0.0036); c.font = `700 100px ${SANS}`; c.fillText(num(part * i), 0, 0); if (i === 2) { c.textAlign = "left"; c.fillText(` ${UNIT[r.unit]}`, c.measureText(num(part * i)).width / 2, 0); } c.restore(); }
+  c.fillStyle = INK; c.textAlign = "center"; c.textBaseline = "alphabetic"; for (const i of [0, 1, 2]) { c.save(); c.translate(x + i * L, y - 0.13); c.scale(0.0036, 0.0036); c.font = `700 100px ${SANS}`; c.fillText(num(part * i), 0, 0); if (i === 2) { c.textAlign = "left"; c.fillText(` ${tr(UNIT[r.unit])}`, c.measureText(num(part * i)).width / 2, 0); } c.restore(); }
   c.restore();
 }
 export const UNIT: Record<Region["unit"], string> = { km: "km", mi: "Meilen" };
-
-/* ---------- Namen würfeln ---------- */
-
-const NAMES: Record<string, [string[], string[]]> = {
-  "t-title": [["Das Land ", "Die Küste ", "Die Marken ", "Das Reich "], ["der Nebel", "der tausend Türme", "am Rand der Welt", "des alten Königs", "der stillen Wasser", "unter dem Drachenmond"]],
-  "t-realm": [["Al", "Bren", "Cor", "Dun", "Eld", "Fal", "Gar", "Hal", "Ker", "Mor", "Nor", "Sil", "Tar", "Val"], ["dor", "mark", "heim", "wyn", "andria", "gard", "thal", "oria", "reich", "mund"]],
-  "t-land": [["Schatten", "Silber", "Wolfs", "Nebel", "Raben", "Donner", "Eisen", "Grau", "Drachen", "Dorn", "Winter", "Flüster"], ["wald", "berge", "höhen", "moor", "heide", "forst", "zinnen", "hügel", "grate", "senke"]],
-  "t-water": [["Perlen", "Nebel", "Sturm", "Mond", "Kraken", "Silber", "Schwarz", "Gischt", "Salz", "Tränen"], ["meer", "bucht", "see", "sund", "fluss", "golf", "wasser", "fjord"]],
-  place: [["Birken", "Hohen", "Alten", "Raben", "Stein", "Fähr", "Königs", "Eber", "Linden", "Grau", "Salz", "Wind", "Eichen", "Falken"], ["furt", "feld", "burg", "dorf", "brück", "hafen", "wacht", "grund", "tor", "stein", "rode", "stett"]],
-};
-export function rollName(kind: string): string { const [a, b] = NAMES[kind] ?? NAMES.place, r = (l: string[]) => l[Math.floor(Math.random() * l.length)]; return r(a) + r(b); }

@@ -207,3 +207,4 @@ body::before { content: ""; position: fixed; z-index: 5; inset: 0 0 auto; height
 @media (min-width: 720px) and (orientation: landscape) { .more { display: none; } .moregroup .rest { display: flex; } .opts.rest { flex-direction: column; align-items: stretch; } .rest .lib { flex: none; } }
 @media (max-width: 480px) { .actions { width: max-content; } .acts { flex-wrap: wrap; } .acts > strong { flex: 1 1 auto; text-align: center; max-width: 100%; } .acts:has(> :nth-child(7)) > :is(strong, input) { flex: 1 1 100%; } }
 .actions.high { bottom: auto; top: 12px; } @media (max-width: 480px) { .acts:has(> .seg) > select { flex: 1 1 28%; } .acts:has(> .seg) > .seg { flex: 1 1 50%; } }
+.langown { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; } .langown > button:first-child { width: 100%; }

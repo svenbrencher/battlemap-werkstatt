@@ -1,3 +1,6 @@
+import { rollName } from "./names";
+import { dec, language, raw, tr } from "./i18n";
+import { openLanguages } from "./langui";
 import { clock, compass, lightOf, NEUTRAL, partOfDay } from "./sun";
 import type { Sun } from "./types";
 import { floorPart } from "./parts";
@@ -10,7 +13,7 @@ import { find, lackMark, nothing, openLibrary, tagRow, viewPicker, type Entry, t
 import { PRESETS } from "./presets";
 import { prop, sprite, type PropDef } from "./props";
 import { LIGHTS, lightKind, missingLights } from "./lights";
-import { drawRoute, isText, lineLength, num, rollName, ROUTES, routeLine, TEXTS, UNIT } from "./region";
+import { drawRoute, isText, lineLength, num, ROUTES, routeLine, TEXTS, UNIT } from "./region";
 import { PACES, travel, TRIPS, tripOf } from "./travel";
 import type { Crossing } from "./ways";
 import { active, lacking, lookTag } from "./looks";
@@ -172,7 +175,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     if (s.type !== "cross") kids.push(b("trash", "Löschen", () => ed.remove()));
     const top: Node[] = [];
     // Nur auf einer Ebene gestapelt wird sichtbar getauscht, darum die Schritte direkt nebeneinander
-    if (stacking && (s.type === "item" || s.type === "items")) top.push(h("div", { class: "stacking", role: "group", "aria-label": "Reihenfolge" }, ([["bottom", "Ganz nach hinten", "back", "Hinten"], ["down", "Eine Stufe nach hinten", "down", "Zurück"], ["up", "Eine Stufe nach vorn", "up", "Vor"], ["top", "Ganz nach vorn", "front", "Vorn"]] as const).map(([i, t, k, s]) => { const q = b(i, t, () => ed.order(k)); q.append(s); return q; })));
+    if (stacking && (s.type === "item" || s.type === "items")) top.push(h("div", { class: "stacking", role: "group", "aria-label": "Reihenfolge" }, ([["bottom", "Ganz nach hinten", "back", "Hinten"], ["down", "Eine Stufe nach hinten", "down", "Zurück"], ["up", "Eine Stufe nach vorn", "up", "Vor"], ["top", "Ganz nach vorn", "front", "Vorn"]] as const).map(([i, t, k, s]) => { const q = b(i, t, () => ed.order(k)); q.append(tr(s)); return q; })));
     actions.replaceChildren(...top, h("div", { class: "acts" }, ...kids));
   }
 
@@ -204,7 +207,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     if (!region && ROOM.some(([k]) => k === set.tool)) kids.push(segmented("Räume", ROOM, set.tool as RoomTool, (v) => { lastRoom = v; pickTool("room"); }));
     if (set.tool === "ground") {
       const modes: [Settings["groundMode"], string][] = [["brush", "Pinsel"], ["cells", "Felder"]]; if (!ed.doc.grid.kind.startsWith("hex")) modes.push(["rect", "Rechteck"]); modes.push(["circle", "Kreis"]);
-      const mode = segmented("Zeichenart", modes, set.groundMode, (v) => { set.groundMode = v; repaint(); }), size = set.groundMode === "brush" ? h("label", { class: "range" }, h("span", null, "Breite"), h("input", { type: "range", min: "0.5", max: "8", step: "0.5", value: String(set.brush), oninput: (e: Event) => { set.brush = Number((e.target as HTMLInputElement).value); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = String(set.brush).replace(".", ","); } }), h("output", null, String(set.brush).replace(".", ","))) : ["rect", "circle"].includes(set.groundMode) && snapBox();
+      const mode = segmented("Zeichenart", modes, set.groundMode, (v) => { set.groundMode = v; repaint(); }), size = set.groundMode === "brush" ? h("label", { class: "range" }, h("span", null, "Breite"), h("input", { type: "range", min: "0.5", max: "8", step: "0.5", value: String(set.brush), oninput: (e: Event) => { set.brush = Number((e.target as HTMLInputElement).value); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = dec(set.brush); } }), h("output", null, dec(set.brush))) : ["rect", "circle"].includes(set.groundMode) && snapBox();
       if (region) kids.push(h("div", { class: "opts" }, mode, size));
       else kids.push(more("ground", [mode], [bar(floor, "Böden suchen")], opened.has("ground") || floor.view !== "alle" || !!floor.query), size && h("div", { class: "opts" }, size));
       const pick = (id: Paint, label: string, pic: Node) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.paint === id), onclick: () => { set.paint = id; repaint(); } }, pic, label, id !== "erase" && lacking(floorPart(id)) && lackMark());
@@ -269,6 +272,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       kids.push(h("div", { class: "field" }, h("span", null, "Farbstimmung dieser Karte"), h("div", { class: "styles", role: "group", "aria-label": "Farbstimmung" }, STYLES.map((x) => h("button", { type: "button", "aria-pressed": String((ed.doc.style ?? "paint") === x.id), onclick: () => ed.patch({ style: x.id }) }, x.name)))));
       if (ed.doc.grid.kind !== "none") kids.push(h("label", { class: "check" }, h("input", { type: "checkbox", checked: ed.doc.grid.show, onchange: (e: Event) => ed.patch({ grid: { ...ed.doc.grid, show: (e.target as HTMLInputElement).checked } }) }), h("span", null, "Raster anzeigen")));
       kids.push(h("div", { class: "field" }, h("span", null, "Kartengröße"), h("button", { type: "button", onclick: () => openSize(ed.doc, (d) => ed.setSize(d)) }, sizeText(ed.doc))));
+      kids.push(h("div", { class: "field" }, h("span", null, "Sprache der App"), h("button", { type: "button", onclick: openLanguages }, raw(language().name))));
       kids.push(h("div", { class: "field" }, h("span", null, "Aussehen der App"), h("button", { type: "button", onclick: () => openThemes(panelView) }, themeName())));
     }
     panel.replaceChildren(...(kids.filter(Boolean) as Node[]));
@@ -281,7 +285,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     const put = (s: Sun | undefined) => { ed.patch({ sun: s }); sync(); }, settle = () => ed.refresh();
     const range = (label: string, max: number, step: number, get: () => number, show: () => string, on: (v: number) => void) => {
       const i = h("input", { type: "range", min: "0", max: String(max), step: String(step), "aria-label": label, oninput: () => on(Number(i.value)), onchange: settle }), o = h("output", null);
-      rows.push(() => { i.value = String(get()); o.textContent = show(); i.setAttribute("aria-valuetext", show()); }); return h("label", { class: "range" }, h("span", null, label), i, o);
+      rows.push(() => { i.value = String(get()); o.textContent = show().split(", ").map(tr).join(", "); i.setAttribute("aria-valuetext", show()); }); return h("label", { class: "range" }, h("span", null, label), i, o);
     };
     const pct = (v: number) => `${Math.round(v * 100)} %`, l = () => lightOf(now()), own = (p: Partial<Sun>) => put({ ...now(), ...p });
     const color = h("input", { type: "color", "aria-label": "Farbe der Einfärbung", oninput: () => own({ tint: color.value, ...(l().mix ? {} : { mix: 0.3 }) }) }); rows.push(() => { color.value = l().tint; });
@@ -356,5 +360,6 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
 
   pickTool("library");
   if (import.meta.env.DEV || new URLSearchParams(location.search).has("test")) (window as unknown as { ed: Editor }).ed = ed;
-  return () => { setLive(null); removeEventListener("sync-data", synced); removeEventListener("look", restyled); document.removeEventListener("visibilitychange", hide); clearTimeout(saveTimer); ed.destroy(); };
+  const leave = () => { setLive(null); removeEventListener("sync-data", synced); removeEventListener("look", restyled); document.removeEventListener("visibilitychange", hide); clearTimeout(saveTimer); ed.destroy(); };
+  return { leave, save, doc: () => ed.doc };
 }
