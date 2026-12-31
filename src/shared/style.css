@@ -58,3 +58,4 @@ body::before { content: ""; position: fixed; z-index: 5; inset: 0 0 auto; height
 .withicon { display: inline-flex; align-items: center; gap: 8px; } .withicon svg { width: 20px; height: 20px; }
 @media (max-width: 480px) { dialog { padding: 16px 14px 20px; } }
 .home { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin-left: -6px; color: var(--soft); text-decoration: none; } .home svg { width: 20px; height: 20px; } .home:hover { color: var(--text); }
+.counts { border-collapse: collapse; width: 100%; } .counts :is(th, td) { padding: 7px 0 7px 10px; text-align: right; border-bottom: 1px solid var(--line); } .counts :first-child { padding-left: 0; text-align: left; } .counts thead th { color: var(--soft); font-weight: 400; font-size: 15px; } .counts tbody th { font-weight: 700; }

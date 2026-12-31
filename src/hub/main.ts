@@ -1,3 +1,5 @@
+import { BACKUPS } from "../backups";
+import { openBackup } from "../shared/backup";
 import { startPage } from "../shared/base";
 import { language, raw } from "../shared/i18n";
 import { openLanguages } from "../shared/langui";
@@ -16,6 +18,7 @@ const root = document.querySelector<HTMLElement>("#app")!;
 function draw() {
   root.replaceChildren(h("main", { class: "start" },
     h("header", null, h("h1", null, "D&D-Werkstatt"), h("div", { class: "row" }, h("button", { type: "button", onclick: () => openThemes() }, "Aussehen"),
+      h("button", { type: "button", onclick: () => openBackup(BACKUPS) }, "Daten sichern"),
       h("button", { type: "button", class: "withicon", "aria-label": `Sprache: ${language().name}`, onclick: () => openLanguages() }, icon("globe"), raw(language().name)))),
     h("nav", { class: "shelf", "aria-label": "Werkzeuge" }, TOOLS.map((t) => h("a", { class: "tool", href: t.href }, h("img", { src: t.pic, alt: "", width: 960, height: 640 }), h("span", null, h("strong", null, t.name), h("span", null, t.text)))))));
 }

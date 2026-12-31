@@ -16,7 +16,13 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 - `src/hub/`: Startseite des Sets
 - `src/battlemaps/`: Battlemap-Werkstatt
 
-Ein neues Werkzeug braucht: `<name>/index.html`, `src/<name>/main.ts` (beginnt mit `startPage()`), einen Eintrag in `vite.config.ts`, in `TOOLS` (`src/hub/main.ts`) und in `PAGES` (`public/sw.js`), dazu `public/<name>/manifest.webmanifest` mit eigener `id`.
+## Daten sichern
+
+*Daten sichern* auf der Startseite speichert alles in einer Datei: Karten, eigene Elemente, Böden, Stile und Einstellungen. Der Zugang zum Geräte-Sync ist nicht enthalten. Laden ergänzt den Bestand und löscht nichts. Bei Abweichungen wählst Du zwischen der neueren Fassung und der aus der Datei.
+
+## Neues Werkzeug
+
+Ein neues Werkzeug braucht: `<name>/index.html`, `src/<name>/main.ts` (beginnt mit `startPage()`), einen Eintrag in `vite.config.ts`, in `TOOLS` (`src/hub/main.ts`) und in `PAGES` (`public/sw.js`), dazu `public/<name>/manifest.webmanifest` mit eigener `id`. Seine Daten kommen über einen Eintrag in `src/backups.ts` in die Sicherung.
 
 Alle Werkzeuge teilen sich den Speicher des Browsers. Schlüssel in `localStorage` und Datenbanken brauchen deshalb je Werkzeug eigene Namen.
 

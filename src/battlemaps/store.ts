@@ -51,6 +51,14 @@ export async function putAssets(list: Asset[]) {
   if (list.length) await tx("readwrite", (s) => list.map((a) => s.put(a))[list.length - 1], "assets");
 }
 
+/** Schreibt eine Sicherung zurück, alles oder nichts. */
+export async function putAll(d: { maps: Saved[]; assets: Asset[]; looks: LookRecord[] }) {
+  const names = ["maps", "assets", "looks"] as const, t = (await db()).transaction(names, "readwrite");
+  const end = new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); });
+  for (const n of names) for (const x of d[n]) t.objectStore(n).put(x);
+  await end;
+}
+
 /** Prüft eine Kartendatei gründlich genug, dass eine kaputte Datei den Editor nicht blockiert. */
 export function parseMap(text: string): MapDoc {
   const bad = () => new Error("Das ist keine Kartendatei aus der Battlemap-Werkstatt.");

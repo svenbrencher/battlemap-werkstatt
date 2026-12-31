@@ -1,6 +1,8 @@
 import { language, locale, raw, tr } from "../shared/i18n";
 import { openLanguages } from "../shared/langui";
 import { openThemes } from "../shared/themes";
+import { isBackup, openRestore, readBackup } from "../shared/backup";
+import { BACKUPS } from "../backups";
 import { parseAssets, saveAssets } from "./assets";
 import { active, lookTag } from "./looks";
 import { openLooks } from "./lookui";
@@ -101,6 +103,7 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
     const f = pick.files?.[0]; pick.value = ""; if (!f) return;
     try {
       const text = await f.text(); let raw: { kind?: string; assets?: unknown } = {}; try { raw = JSON.parse(text); } catch { /* parseMap meldet den Fehler */ }
+      if (isBackup(raw)) { await openRestore(readBackup(text), BACKUPS); return; }
       const extra = parseAssets(raw?.assets);
       if (raw?.kind === "battleset") { if (!extra.length) throw new Error("In dieser Set-Datei sind keine lesbaren Elemente."); await saveAssets(extra); toast(`${extra.length} Elemente aus „${extra[0].setName}“ sind jetzt in Deiner Bibliothek.`); return; }
       const doc = parseMap(text); delete (doc as { assets?: unknown }).assets;
