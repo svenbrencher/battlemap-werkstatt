@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { connect, gitSha, plan, syncOnce, type Config, type Local, type Memory } from "../src/battlemaps/github";
+import { battlemapsSync } from "../src/battlemaps/sync";
+import { knows } from "../src/shared/sync";
+import { connect, gitSha, plan, syncOnce, type Config, type Local, type Memory } from "../src/shared/github";
 import { FakeGitHub } from "./fakegithub";
 
 let gh: FakeGitHub;
@@ -10,13 +12,20 @@ beforeEach(() => {
 });
 const K = "karten/aaaaaaaaaaaaaaaa.json", map = (name: string, updated: number, id = "aaaaaaaaaaaaaaaa") => JSON.stringify({ id, name, updated });
 
+let copies = 0;
 class Device implements Local {
   files = new Map<string, string>(); mem: Memory = { base: new Map(), gone: new Set() }; open = ""; locked = "";
   async read() { return new Map(this.files); }
   check(_: string, t: string) { return t.startsWith("{") ? t : null; }
   async write(p: string, t: string) { if (p === this.locked) return false; this.files.set(p, t); return true; }
   async drop(p: string) { return this.files.delete(p); }
-  isOpen(p: string) { return p === this.open; }
+  known(p: string) { return knows([battlemapsSync], p); }
+  late(p: string) { return p.startsWith("karten/"); }
+  clash(p: string, a: string, b: string) {
+    if (!p.startsWith("karten/")) return null;
+    const m = JSON.parse(a), t = JSON.parse(b), keep = p === this.open || m.updated >= t.updated, id = `kopie${++copies}`.padEnd(16, "0"), name = `${(keep ? t : m).name} (Fassung vom`;
+    return { keep, path: `karten/${id}.json`, text: JSON.stringify({ ...(keep ? t : m), id, name }), name };
+  }
   remove(p: string) { this.files.delete(p); this.mem.gone.add(p); }
   sync() { return syncOnce(cfg(), this, this.mem); }
 }
@@ -26,7 +35,7 @@ describe("Geräte-Sync", () => {
 
   it("richtet ein leeres Repo ein und bringt Karten aufs zweite Gerät", async () => {
     const a = new Device(), b = new Device(); a.files.set(K, map("Höhle", 1));
-    expect((await a.sync()).sent).toBe(1); expect(gh.text("README.md")).toContain("Battlemap-Werkstatt"); await b.sync(); expect(b.files).toEqual(a.files);
+    expect((await a.sync()).sent).toBe(1); expect(gh.text("README.md")).toContain("D&D-Werkstatt"); await b.sync(); expect(b.files).toEqual(a.files);
     const n = gh.commits.size; await a.sync(); await b.sync(); expect(gh.commits.size).toBe(n);
   });
   it("überträgt Änderungen in beide Richtungen", async () => {
@@ -67,7 +76,7 @@ describe("Geräte-Sync", () => {
     b.locked = K; expect((await b.sync()).again).toBe(true); expect(gh.text(K)).toBe(map("A2", 2)); b.locked = ""; await b.sync(); expect(b.files.get(K)).toBe(map("A2", 2));
   });
   it("überschreibt unlesbare Dateien nicht", async () => { const a = new Device(); a.files.set(K, map("A", 1)); await a.sync(); gh.set(K, "kaputt"); a.files.set(K, map("A2", 2)); expect((await a.sync()).unread).toBe(1); expect(gh.text(K)).toBe("kaputt"); });
-  it("ignoriert fremde Dateien im Repo", () => { expect(plan(new Map(), new Map(), new Map([["README.md", "x"], ["karten/../x.json", "y"], ["papierkorb/karten/a.json", "z"]]), new Set()).pull).toEqual([]); });
+  it("ignoriert fremde Dateien im Repo", () => { expect(plan(new Map(), new Map(), new Map([["README.md", "x"], ["karten/../x.json", "y"], ["papierkorb/karten/a.json", "z"]]), new Set(), (f) => knows([battlemapsSync], f)).pull).toEqual([]); });
   it("prüft die Verbindung", async () => {
     expect(await connect(gh.key, "https://github.com/tester/battlemap-daten")).toEqual(cfg()); expect(await connect(gh.key, "battlemap-daten")).toEqual(cfg());
     await expect(connect("falsch", "battlemap-daten")).rejects.toMatchObject({ kind: "auth" }); await expect(connect(gh.key, "anderes")).rejects.toMatchObject({ kind: "missing" });

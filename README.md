@@ -20,9 +20,24 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 
 *Daten sichern* auf der Startseite speichert alles in einer Datei: Karten, eigene Elemente, Böden, Stile und Einstellungen. Der Zugang zum Geräte-Sync ist nicht enthalten. Laden ergänzt den Bestand und löscht nichts. Bei Abweichungen wählst Du zwischen der neueren Fassung und der aus der Datei.
 
+| Endung | Inhalt | Öffnen |
+|---|---|---|
+| `.DNDWbackup` | alles | *Daten sichern → Sicherung laden* |
+| `.DNDWmap` | eine Karte samt eigener Elemente und Bilder darauf | *Karte oder Set öffnen* in der Battlemap-Werkstatt |
+| `.DNDWset` | ein Set eigener Elemente | *Karte oder Set öffnen* in der Battlemap-Werkstatt |
+
+Innen sind alle drei JSON, Bilder stecken als Data-URL darin. Ältere `.json`-Dateien lassen sich weiter öffnen.
+
+### Regeln für Änderungen am Format
+
+- Neue Felder sind freiwillig und haben beim Lesen eine Vorgabe. Dann bleibt die Version, wie sie ist.
+- Kennungen von Elementen, Böden, Wänden, Wegen und Lichtern verschwinden nie und werden nie umbenannt.
+- Geht es nicht ohne Bruch, steigt `version`, und die alte Fassung wird beim Lesen umgewandelt.
+- `tests/fixtures/` enthält eingefrorene Dateien mit allem, was es bei ihrer Entstehung gab. `npx vitest run` meldet, wenn eine davon nicht mehr vollständig lädt. Diese Dateien nie neu erzeugen, nur weitere ergänzen.
+
 ## Neues Werkzeug
 
-Ein neues Werkzeug braucht: `<name>/index.html`, `src/<name>/main.ts` (beginnt mit `startPage()`), einen Eintrag in `vite.config.ts`, in `TOOLS` (`src/hub/main.ts`) und in `PAGES` (`public/sw.js`), dazu `public/<name>/manifest.webmanifest` mit eigener `id`. Seine Daten kommen über einen Eintrag in `src/backups.ts` in die Sicherung.
+Ein neues Werkzeug braucht: `<name>/index.html`, `src/<name>/main.ts` (beginnt mit `startPage()`), einen Eintrag in `vite.config.ts`, in `TOOLS` (`src/hub/main.ts`) und in `PAGES` (`public/sw.js`), dazu `public/<name>/manifest.webmanifest` mit eigener `id`. Seine Daten kommen über einen Eintrag in `src/tools.ts` in Sicherung und Geräte-Sync.
 
 Alle Werkzeuge teilen sich den Speicher des Browsers. Schlüssel in `localStorage` und Datenbanken brauchen deshalb je Werkzeug eigene Namen.
 
@@ -91,7 +106,7 @@ In Foundry übernimmt die Szene den Maßstab. Symbole und Schrift sind Teil des 
 
 *Elemente → Importieren* zerlegt ein Bild mit mehreren Objekten in einzelne Bibliothekselemente. Am besten klappt es mit einfarbig magentafarbenem Hintergrund; Weiß, Grau und Transparenz gehen auch. Den passenden Prompt baut der Dialog aus einer Objektliste. Gute Ergebnisse lieferte Gemini (Nano Banana 2) in Firefly mit neun Objekten pro Bild; Firefly Image 5 hielt die Draufsicht nicht ein. Stimmt die Anzahl der erkannten Elemente mit der Liste überein, übernimmt die Werkstatt die Namen in Leserichtung.
 
-Sets liegen wie Karten im Browser des Geräts. *Set bearbeiten → Set als Datei sichern* und *Datei öffnen* auf dem Startbildschirm bringen sie auf ein anderes Gerät. Kartendateien enthalten die eigenen Elemente, die auf der Karte liegen.
+Sets liegen wie Karten im Browser des Geräts. *Set bearbeiten → Set als Datei sichern* und *Karte oder Set öffnen* auf dem Startbildschirm bringen sie auf ein anderes Gerät. Kartendateien enthalten die eigenen Elemente, die auf der Karte liegen.
 
 ### Ablagen und Tags
 
@@ -144,8 +159,10 @@ npm run build
 | `src/battlemaps/library.ts`, `src/battlemaps/floors.ts` | Bibliothek mit Ablagen und Tags, Import von Bodenkacheln |
 | `src/battlemaps/blend.ts` | weiche Übergänge zwischen Böden |
 | `src/battlemaps/presets.ts` | Vorgaben und Beispielkarten |
-| `src/battlemaps/github.ts` | Abgleich mit dem Repo: Vergleich, Konflikte, GitHub-Aufrufe |
-| `src/battlemaps/sync.ts` | Geräte-Sync im Browser: Speicher, Auslöser, Dialog |
+| `src/shared/github.ts` | Abgleich mit dem Repo: Vergleich, Konflikte, GitHub-Aufrufe |
+| `src/shared/sync.ts`, `src/battlemaps/sync.ts` | Geräte-Sync für das ganze Set und der Teil der Battlemap-Werkstatt |
+| `src/shared/backup.ts`, `src/battlemaps/backup.ts` | Sicherungsdatei für das ganze Set und der Teil der Battlemap-Werkstatt |
+| `src/shared/keep.ts` | dauerhafter Speicher und Erinnerung an die Sicherung |
 | `src/battlemaps/region.ts`, `src/battlemaps/regionprops.ts` | Regionalkarten: Gelände, Wege, Schrift, Maßstab, Symbole |
 | `src/battlemaps/ways.ts` | Kreuzungen, Brücken und Furten |
 | `src/battlemaps/travel.ts` | Reisearten und Reisezeiten |

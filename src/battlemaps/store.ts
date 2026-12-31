@@ -1,3 +1,4 @@
+import { markGone } from "../shared/sync";
 import { parseSun } from "./sun";
 import type { Asset } from "./assets";
 import type { LookRecord } from "./looks";
@@ -6,6 +7,9 @@ import { isTerrain } from "./textures";
 import { LIGHT_KINDS, CROSS_KINDS, ROUTE_KINDS, WALL_STYLES, type MapDoc } from "./types";
 
 export interface Saved { id: string; name: string; updated: number; doc: MapDoc; thumb: string; /** Stil, in dem das Vorschaubild gezeichnet ist. Bleibt auf dem Gerät. */ look?: string }
+
+/** Karte ohne Vorschaubild. Die Startseite der Battlemap-Werkstatt zeichnet es nach, sobald der vermerkte Stil nicht passt. */
+export const blankCard = (doc: MapDoc): Saved => ({ id: doc.id, name: doc.name, updated: doc.updated, doc, thumb: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", look: "?" });
 
 let dbp: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
@@ -30,22 +34,17 @@ export const getMap = (id: string) => tx<Saved | undefined>("readonly", (s) => s
 export const getAsset = (id: string) => tx<Asset | undefined>("readonly", (s) => s.get(id), "assets");
 export const saveMap = (m: Saved) => tx("readwrite", (s) => s.put(m));
 
-/** Merkt sich ausdrücklich Gelöschtes für den Geräte-Sync. Fehlende Daten allein gelten nie als gelöscht. */
-export const GONE = "sync-weg";
-export function goneList(): string[] { try { return JSON.parse(localStorage.getItem(GONE) ?? "[]"); } catch { return []; } }
-function mark(path: string) { try { if (localStorage.getItem("sync")) localStorage.setItem(GONE, JSON.stringify([...new Set([...goneList(), path])])); } catch { /* privates Fenster */ } }
-
-export async function deleteMap(id: string, bySync = false) { await tx("readwrite", (s) => s.delete(id)); if (!bySync) mark(`karten/${id}.json`); }
+export async function deleteMap(id: string, bySync = false) { await tx("readwrite", (s) => s.delete(id)); if (!bySync) markGone(`karten/${id}.json`); }
 
 export const listAssets = () => tx<Asset[]>("readonly", (s) => s.getAll(), "assets");
-export async function deleteAsset(id: string, bySync = false) { await tx("readwrite", (s) => s.delete(id), "assets"); if (!bySync) mark(`elemente/${id}.json`); }
+export async function deleteAsset(id: string, bySync = false) { await tx("readwrite", (s) => s.delete(id), "assets"); if (!bySync) markGone(`elemente/${id}.json`); }
 /* Stile und ihre Bilder liegen in einem Speicher: „s-…“ ist der Stil, „s-…_element“ ein Bild davon. */
 export const getLook = (id: string) => tx<LookRecord | undefined>("readonly", (s) => s.get(id), "looks");
 export const listLooks = () => tx<LookRecord[]>("readonly", (s) => s.getAll(), "looks");
 export const lookKeys = async () => (await tx<IDBValidKey[]>("readonly", (s) => s.getAllKeys(), "looks")) as string[];
 export const skinsOf = (look: string) => tx<LookRecord[]>("readonly", (s) => s.getAll(IDBKeyRange.bound(`${look}_`, `${look}_\uffff`)), "looks");
 export async function putLooks(list: LookRecord[]) { if (list.length) await tx("readwrite", (s) => list.map((a) => s.put(a))[list.length - 1], "looks"); }
-export async function deleteLooks(ids: string[], bySync = false) { if (!ids.length) return; await tx("readwrite", (s) => ids.map((i) => s.delete(i))[ids.length - 1], "looks"); if (!bySync) for (const i of ids) mark(`stile/${i}.json`); }
+export async function deleteLooks(ids: string[], bySync = false) { if (!ids.length) return; await tx("readwrite", (s) => ids.map((i) => s.delete(i))[ids.length - 1], "looks"); if (!bySync) for (const i of ids) markGone(`stile/${i}.json`); }
 /** Alle oder keines: ein halbes Set wäre schwer zu bemerken. */
 export async function putAssets(list: Asset[]) {
   if (list.length) await tx("readwrite", (s) => list.map((a) => s.put(a))[list.length - 1], "assets");
@@ -67,6 +66,7 @@ export function parseMap(text: string): MapDoc {
   const num = (...v: unknown[]) => v.every((x) => typeof x === "number" && Number.isFinite(x));
   const pts = (p: unknown) => Array.isArray(p) && p.length > 0 && p.every((q) => Array.isArray(q) && q.length === 2 && num(...q));
   const t = { has: (x: unknown) => x === "erase" || isTerrain(x) }, defs = new Set(PROPS.map((p) => p.id));
+  if (d?.grid && Number(d.version) > 1) throw new Error("Diese Karte stammt aus einer neueren Fassung der App. Lade die Seite neu und versuche es noch einmal.");
   const ok = d && d.version === 1 && typeof d.id === "string" && typeof d.name === "string" && num(d.updated, d.created)
     && d.grid && ["square", "hexR", "hexQ", "none"].includes(d.grid.kind) && num(d.grid.cols, d.grid.rows) && d.grid.cols >= 1 && d.grid.rows >= 1 && d.grid.cols <= 200 && d.grid.rows <= 200
     && d.base !== ("erase" as string) && t.has(d.base)

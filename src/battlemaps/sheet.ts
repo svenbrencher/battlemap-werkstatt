@@ -6,7 +6,7 @@ import { sheetPrompt, THEMES } from "./prompts";
 import { castOf, cutout, extract, findBackdrop, segment, uncast, type Backdrop, type Edits, type Part, type Line, type Pixels, type Segments } from "./slice";
 import { isOwnFloor } from "./textures";
 import { uid } from "./types";
-import { deliver, dialog, h, icon, segmented, slug, toast } from "../shared/ui";
+import { deliver, FILE_TYPE, dialog, h, icon, segmented, slug, toast } from "../shared/ui";
 
 /** Größere Vorlagen verkleinern: iPhone und iPad haben für Bilddaten wenig Spielraum. */
 const MAX_AREA = 6_000_000, MAX_SPRITE = 640;
@@ -197,7 +197,7 @@ export function openSet(id: string, done: () => void) {
   const list = [...assets.values()].filter((a) => a.set === id); if (!list.length) return;
   const body = h("div", { class: "stack" }), d = dialog("Set bearbeiten", body); d.classList.add("wide");
   body.append(...naming(list, false, "", async (l) => { await saveAssets(l); d.close(); done(); }, true,
-    h("button", { type: "button", onclick: () => deliver(new Blob([JSON.stringify({ kind: "battleset", assets: list })], { type: "application/json" }), `${slug(list[0].setName)}.battleset.json`) }, "Set als Datei sichern"),
+    h("button", { type: "button", onclick: () => deliver(new Blob([JSON.stringify({ kind: "battleset", assets: list })], { type: FILE_TYPE }), `${slug(list[0].setName)}.DNDWset`) }, "Set als Datei sichern"),
     h("button", { type: "button", onclick: async () => {
       const ids = new Set(list.map((a) => a.id)), used = await usedOn([...ids]);
       const q = dialog("Set löschen", h("p", null, `„${list[0].setName}“ mit ${list.length === 1 ? "einem Element" : `${list.length} Elementen`} wird von diesem Gerät gelöscht. ${used.length ? `Auf ${used.join(", ")} bleiben an diesen Stellen Platzhalter stehen.` : "Keine gespeicherte Karte verwendet es."}`),

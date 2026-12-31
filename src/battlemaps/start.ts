@@ -1,15 +1,13 @@
 import { language, locale, raw, tr } from "../shared/i18n";
-import { openLanguages } from "../shared/langui";
-import { openThemes } from "../shared/themes";
 import { isBackup, openRestore, readBackup } from "../shared/backup";
-import { BACKUPS } from "../backups";
+import { BACKUPS } from "../tools";
 import { parseAssets, saveAssets } from "./assets";
 import { active, lookTag } from "./looks";
 import { openLooks } from "./lookui";
 import { createMap, PRESETS, SIZES } from "./presets";
 import { renderMap } from "./render";
 import { deleteMap, getMap, listMaps, parseMap, saveMap, type Saved } from "./store";
-import { syncButton } from "./sync";
+import { syncButton } from "../shared/sync";
 import type { GridKind, MapDoc } from "./types";
 import { dialog, h, icon, toast } from "../shared/ui";
 
@@ -90,16 +88,16 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
     const tag = lookTag(); let n = 0;
     for (const { id, look } of await listMaps().catch(() => [])) {
       if ((look ?? "") === tag) continue; await new Promise((r) => setTimeout(r, 16)); if (!alive || tag !== lookTag()) return;
-      const m = await getMap(id); if (m) { await saveMap(savedOf(m.doc)).catch(() => {}); n++; }
+      const m = await getMap(id); if (m) try { await saveMap(savedOf(m.doc)); n++; } catch (e) { console.error(e); /* Eine Karte darf die übrigen nicht aufhalten. */ }
     }
     if (n && alive) void load();
   }
   void load().then(redo);
-  const refresh = () => void load().then(redo), sync = syncButton(); addEventListener("sync-data", refresh);
+  const refresh = () => void load().then(redo), sync = syncButton(true); addEventListener("sync-data", refresh);
   const styleName = () => `Stil: ${active()?.name ?? "Standard"}`, style = h("button", { type: "button", onclick: () => openLooks() }, styleName());
   const restyle = () => { style.textContent = tr(styleName()); void pictures(); refresh(); }; addEventListener("look", restyle);
 
-  const pick = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async () => {
+  const pick = h("input", { type: "file", hidden: true, onchange: async () => {
     const f = pick.files?.[0]; pick.value = ""; if (!f) return;
     try {
       const text = await f.text(); let raw: { kind?: string; assets?: unknown } = {}; try { raw = JSON.parse(text); } catch { /* parseMap meldet den Fehler */ }
@@ -115,12 +113,8 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
     } catch (e) { toast((e as Error).message); }
   } });
 
-  const looks = h("button", { type: "button", onclick: () => openThemes() }, "Aussehen");
-
-  const lang = h("button", { type: "button", class: "withicon", "aria-label": `Sprache: ${language().name}`, onclick: () => openLanguages() }, icon("globe"), raw(language().name));
-
   root.replaceChildren(h("main", { class: "start" },
-    h("header", null, h("div", null, h("a", { class: "home", href: "../" }, icon("back"), "D&D-Werkstatt"), h("h1", null, "Battlemap-Werkstatt")), h("div", { class: "row" }, sync.el, style, looks, lang, h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen")), pick),
+    h("header", null, h("div", null, h("a", { class: "home", href: "../" }, icon("back"), "D&D-Werkstatt"), h("h1", null, "Battlemap-Werkstatt")), h("div", { class: "row" }, sync.el, style, h("button", { type: "button", onclick: () => pick.click() }, "Karte oder Set öffnen")), pick),
     saved, h("section", null, h("h2", null, "Neue Karte"), h("div", { class: "bench" }, sheets, form))));
   return () => { alive = false; sync.stop(); removeEventListener("sync-data", refresh); removeEventListener("look", restyle); };
 }

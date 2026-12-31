@@ -1,6 +1,3 @@
-import { locale } from "../shared/i18n";
-import { uid, type MapDoc } from "./types";
-
 /*
  * Abgleich mit einem GitHub-Repo, ohne DOM und ohne Browserspeicher.
  * Verglichen werden drei Stände je Datei: hier, im Repo und beim letzten Abgleich. Die Prüfsummen sind
@@ -8,7 +5,7 @@ import { uid, type MapDoc } from "./types";
  */
 export interface Config { token: string; owner: string; repo: string; branch: string }
 export type Listing = Map<string, string>;
-const BIN = "papierkorb/", FILE = /^(karten|elemente|stile)\/[A-Za-z0-9_-]{1,64}\.json$/;
+const BIN = "papierkorb/";
 
 /** auth: Der Schlüssel muss erneuert werden. offline: kein Netz, kein Grund zur Sorge. */
 export class SyncError extends Error { constructor(m: string, public kind: "auth" | "offline" | "race" | "empty" | "missing" | "other" = "other") { super(m); } }
@@ -39,16 +36,16 @@ export async function connect(token: string, input: string): Promise<Config> {
   if (!token || !parts.length || !parts.slice(0, 2).every((p) => /^[\w.-]+$/.test(p))) throw new SyncError("Trage den Namen des Repos und den Zugangsschlüssel ein.");
   const owner = parts.length > 1 ? parts[0] : ((await (await call(token, "user")).json()) as { login: string }).login;
   const r = (await (await call(token, `repos/${owner}/${parts.length > 1 ? parts[1] : parts[0]}`)).json()) as { private: boolean; name: string; owner: { login: string }; default_branch: string };
-  if (!r.private) throw new SyncError("Dieses Repo ist öffentlich. Nimm ein privates, sonst kann jede Person Deine Karten sehen.");
+  if (!r.private) throw new SyncError("Dieses Repo ist öffentlich. Nimm ein privates, sonst kann jede Person Deine Daten sehen.");
   return { token, owner: r.owner.login, repo: r.name, branch: r.default_branch };
 }
 
 interface Entry { path: string; mode: "100644"; type: "blob"; content?: string; sha?: string | null }
-const NOTE = `# Daten der Battlemap-Werkstatt
+const NOTE = `# Daten der D&D-Werkstatt
 
 Hier gleichen Deine Geräte Karten, eigene Elemente und Stile ab. Ändere die Dateien nicht von Hand.
 
-Gelöschtes liegt im Ordner \`papierkorb\`. Jede Datei aus \`papierkorb/karten\` lässt sich herunterladen und in der Werkstatt über „Datei öffnen“ zurückholen.
+Gelöschtes liegt im Ordner \`papierkorb\`. Jede Datei aus \`papierkorb/karten\` lässt sich herunterladen und in der Battlemap-Werkstatt über „Karte oder Set öffnen“ zurückholen.
 `;
 
 class Repo {
@@ -60,7 +57,7 @@ class Repo {
     try { head = await this.json(ref); }
     catch (e) {
       if ((e as SyncError).kind !== "empty") throw e;
-      await this.json("contents/README.md", "PUT", { message: "Ablage für die Battlemap-Werkstatt", content: btoa(String.fromCharCode(...new TextEncoder().encode(NOTE))) });
+      await this.json("contents/README.md", "PUT", { message: "Ablage für die D&D-Werkstatt", content: btoa(String.fromCharCode(...new TextEncoder().encode(NOTE))) });
       head = await this.json(ref);
     }
     const commit = head.object.sha, tree = (await this.json<{ tree: { sha: string } }>(`git/commits/${commit}`)).tree.sha;
@@ -88,9 +85,9 @@ export interface Plan { push: string[]; bin: string[]; pull: string[]; drop: str
  * gelöscht gilt nur, was jemand ausdrücklich gelöscht hat (hier: gone, im Repo: Papierkorb). Räumt Safari den
  * Speicher auf oder verschwindet eine Datei im Repo, wird sie wiederhergestellt statt überall gelöscht.
  */
-export function plan(here: Listing, base: Listing, repo: Listing, gone: Set<string>): Plan {
+export function plan(here: Listing, base: Listing, repo: Listing, gone: Set<string>, known: (path: string) => boolean): Plan {
   const p: Plan = { push: [], bin: [], pull: [], drop: [], clash: [], same: [], forget: [] };
-  for (const f of new Set([...here.keys(), ...base.keys(), ...gone, ...[...repo.keys()].filter((k) => FILE.test(k))])) {
+  for (const f of new Set([...here.keys(), ...base.keys(), ...gone, ...[...repo.keys()].filter(known)])) {
     const l = here.get(f), b = base.get(f), r = repo.get(f);
     if (l && r) (l === r ? p.same : l === b ? p.pull : r === b ? p.push : p.clash).push(f);
     else if (l) (l === b && repo.has(BIN + f) ? p.drop : p.push).push(f);
@@ -102,23 +99,27 @@ export function plan(here: Listing, base: Listing, repo: Listing, gone: Set<stri
 
 /** Der Speicher dieses Geräts. write und drop melden false, wenn sich die Datei inzwischen geändert hat. */
 export interface Local {
+  /** Gehört die Datei zu einem Werkzeug dieser Fassung? Alles andere im Repo bleibt unberührt. */
+  known(path: string): boolean;
   read(): Promise<Map<string, string>>;
   /** null: Der Inhalt ist für diese Fassung der Werkstatt nicht lesbar. */
   check(path: string, text: string): string | null;
   write(path: string, text: string): Promise<boolean>;
   drop(path: string): Promise<boolean>;
-  isOpen(path: string): boolean;
+  /** Auf zwei Geräten geändert: Was bleibt an seinem Platz (keep: die Fassung von hier), was wird zur Kopie? null: Die aus dem Repo gilt. */
+  clash(path: string, mine: string, theirs: string): { keep: boolean; path: string; text: string; name: string } | null;
+  /** Erst nach allem anderen schreiben, etwa Karten nach den Elementen darauf. */
+  late(path: string): boolean;
 }
 export interface Memory { base: Listing; gone: Set<string> }
 export interface Result { changed: number; sent: number; copies: string[]; unread: number; again: boolean }
 
 const blob = (path: string, x: { content: string } | { sha: string | null }): Entry => ({ path, mode: "100644", type: "blob", ...x });
-const when = (t: number) => new Date(t).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export async function syncOnce(cfg: Config, dev: Local, mem: Memory): Promise<Result> {
   const api = new Repo(cfg), texts = await dev.read(), here: Listing = new Map();
   for (const [k, t] of texts) here.set(k, await gitSha(t));
-  const at = await api.state(), p = plan(here, mem.base, at.files, mem.gone), res: Result = { changed: 0, sent: 0, copies: [], unread: 0, again: false };
+  const at = await api.state(), p = plan(here, mem.base, at.files, mem.gone, (f) => dev.known(f)), res: Result = { changed: 0, sent: 0, copies: [], unread: 0, again: false };
 
   const got = new Map<string, string>(), queue = [...p.pull, ...p.clash];
   await Promise.all([1, 2, 3, 4].map(async () => { for (let f = queue.shift(); f; f = queue.shift()) { const t = dev.check(f, await api.read(at.files.get(f)!)); if (t === null) res.unread++; else got.set(f, t); } }));
@@ -126,11 +127,8 @@ export async function syncOnce(cfg: Config, dev: Local, mem: Memory): Promise<Re
   const out: Entry[] = [], push = [...p.push], pull = p.pull.filter((f) => got.has(f)), copies = new Map<string, string>();
   for (const f of p.clash) {
     if (!got.has(f)) continue;
-    if (!f.startsWith("karten/")) { pull.push(f); continue; }
-    // Beide Geräte haben dieselbe Karte geändert: Die eine behält ihren Platz, die andere bleibt als Kopie erhalten
-    const mine = JSON.parse(texts.get(f)!) as MapDoc, theirs = JSON.parse(got.get(f)!) as MapDoc, keep = dev.isOpen(f) || mine.updated >= theirs.updated;
-    const old = keep ? theirs : mine, copy: MapDoc = { ...old, id: uid(), name: `${old.name} (Fassung vom ${when(old.updated)})` };
-    copies.set(`karten/${copy.id}.json`, JSON.stringify(copy)); res.copies.push(copy.name); (keep ? push : pull).push(f);
+    const c = dev.clash(f, texts.get(f)!, got.get(f)!); if (!c) { pull.push(f); continue; }
+    copies.set(c.path, c.text); res.copies.push(c.name); (c.keep ? push : pull).push(f);
   }
   for (const f of push) { out.push(blob(f, { content: texts.get(f)! })); if (at.files.has(BIN + f)) out.push(blob(BIN + f, { sha: null })); }
   for (const [f, t] of copies) out.push(blob(f, { content: t }));
@@ -143,8 +141,7 @@ export async function syncOnce(cfg: Config, dev: Local, mem: Memory): Promise<Re
   for (const f of [...p.bin, ...p.forget]) mem.base.delete(f);
   for (const f of [...p.same, ...push, ...p.bin, ...p.forget]) mem.gone.delete(f);
   for (const [f, t] of copies) { if (await dev.write(f, t)) mem.base.set(f, await gitSha(t)); res.changed++; }
-  // Elemente vor Karten, damit deren Vorschaubilder vollständig sind
-  for (const f of pull.sort((a, b) => Number(a.startsWith("karten/")) - Number(b.startsWith("karten/")))) {
+  for (const f of pull.sort((a, b) => Number(dev.late(a)) - Number(dev.late(b)))) {
     if (await dev.write(f, got.get(f)!)) { mem.base.set(f, at.files.get(f)!); mem.gone.delete(f); res.changed++; } else res.again = true;
   }
   for (const f of p.drop) if (await dev.drop(f)) { mem.base.delete(f); res.changed++; }

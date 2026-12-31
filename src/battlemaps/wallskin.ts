@@ -23,7 +23,8 @@ export function darkOf(cv: HTMLCanvasElement, k = 0.38): string {
 }
 export function makeWallSkin(src: HTMLCanvasElement, y: number, h: number): WallSkin {
   const levels: WallSkin["levels"] = [];
-  for (let w = src.width; levels.length < 4 && w >= 90; w = Math.round(w / 2)) {
+  // Die erste Stufe gibt es immer, auch bei winzigen Bildern: Ohne sie ließe sich keine Karte mehr zeichnen.
+  for (let w = src.width; !levels.length || (levels.length < 4 && w >= 90); w = Math.round(w / 2)) {
     const img = document.createElement("canvas"), hh = Math.max(2, Math.round((src.height * w) / src.width)); img.width = w; img.height = hh;
     const c = img.getContext("2d")!; c.imageSmoothingQuality = "high"; c.drawImage(levels[levels.length - 1]?.img ?? src, 0, 0, w, hh);
     const shadow = document.createElement("canvas"); shadow.width = w; shadow.height = hh; const s = shadow.getContext("2d")!; s.drawImage(img, 0, 0); s.globalCompositeOperation = "source-in"; s.fillStyle = "rgb(14 10 16 / .32)"; s.fillRect(0, 0, w, hh);

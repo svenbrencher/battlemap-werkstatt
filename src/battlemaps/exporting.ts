@@ -11,7 +11,7 @@ import { moves, renderLeaf, renderMap, renderProp } from "./render";
 import { clock, filterOf, sunTag } from "./sun";
 import { layersOf, layerState, type Door, type Item, type MapDoc } from "./types";
 import { doorPose } from "./walls";
-import { deliver, dialog, h, segmented, slug, toast } from "../shared/ui";
+import { deliver, FILE_TYPE, dialog, h, segmented, slug, toast } from "../shared/ui";
 
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes("Mac") && navigator.maxTouchPoints > 1);
 /** Safari auf iPhone und iPad verweigert größere Zeichenflächen als 16,7 Megapixel. */
@@ -110,7 +110,7 @@ export function openExport(doc: MapDoc) {
       active() ? h("p", { class: "hint" }, `Stil „${active()!.name}“. ${bare.length ? `${bare.length} ${bare.length === 1 ? "Element dieser Karte hat" : "Elemente dieser Karte haben"} darin noch kein Bild und ${bare.length === 1 ? "erscheint" : "erscheinen"} im Standard.` : "Alle Elemente dieser Karte haben ein Bild."}`) : "",
       ...(off.length ? [h("p", { class: "hint" }, `Ausgeblendet und darum nicht im Bild: ${off.join(", ")}.`)] : []),
       ...(doc.doors.some((x) => x.kind === "secret") ? [h("p", { class: "hint" }, "Geheimtüren erscheinen im Bild als normale Wand.")] : []),
-      h("div", { class: "row" }, go, h("button", { type: "button", onclick: () => deliver(new Blob([bundle(doc)], { type: "application/json" }), `${slug(doc.name)}.battlemap.json`) }, "Kartendatei sichern"),
+      h("div", { class: "row" }, go, h("button", { type: "button", onclick: () => deliver(new Blob([bundle(doc)], { type: FILE_TYPE }), `${slug(doc.name)}.DNDWmap`) }, "Kartendatei sichern"),
         h("button", { type: "button", onclick: () => openSheets({ doc, scope: "map" }) }, "Spritesheets für einen Stil")),
       h("p", { class: "hint" }, "Mit der Kartendatei zeichnest Du auf einem anderen Gerät weiter. Eigene Elemente der Karte sind darin enthalten."));
   }

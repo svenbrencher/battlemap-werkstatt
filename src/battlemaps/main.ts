@@ -3,13 +3,16 @@ import "./style.css";
 import { loadAssets } from "./assets";
 import { untranslated } from "../shared/i18n";
 import { loadLooks } from "./looks";
-import { startScreen } from "./start";
-import { syncNow } from "./sync";
+import { savedOf, startScreen } from "./start";
+import { startSync, syncNow } from "../shared/sync";
+import { SYNCS } from "../tools";
+import { setPainter } from "./sync";
 import type { MapDoc } from "./types";
 import { workspace } from "./workspace";
 
 startPage("Battlemap-Werkstatt", "../sw.js");
 if (new URLSearchParams(location.search).has("test")) Object.assign(window, { __untranslated: untranslated });
+startSync(SYNCS); setPainter(savedOf);
 const root = document.querySelector<HTMLElement>("#app")!;
 let leave: () => void = () => {}, work: ReturnType<typeof workspace> | null = null;
 const home = () => { leave(); work = null; leave = startScreen(root, open); scrollTo(0, 0); void syncNow(); };

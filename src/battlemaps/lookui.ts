@@ -7,7 +7,7 @@ import { CATEGORIES, prop, REGION_CATEGORIES, type PropDef } from "./props";
 import { readImage, toCanvas } from "./sheet";
 import { cells, cleanRim, clip, cutout, findBackdrop, seamless, segment, tileRect, type Cell, type Pixels } from "./slice";
 import { skinsOf } from "./store";
-import { syncSoon } from "./sync";
+import { syncSoon } from "../shared/sync";
 import type { MapDoc } from "./types";
 import { deliver, dialog, h, icon, segmented, slug, toast } from "../shared/ui";
 

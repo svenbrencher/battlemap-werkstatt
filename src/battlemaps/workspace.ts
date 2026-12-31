@@ -22,7 +22,9 @@ import { drawWalls, renderMap, STYLES, WALLS } from "./render";
 import { openImport, openSet } from "./sheet";
 import { savedOf } from "./start";
 import { saveMap } from "./store";
-import { setLive, syncSoon } from "./sync";
+import { setLive } from "./sync";
+import { syncSoon } from "../shared/sync";
+import { protect } from "../shared/keep";
 import { allFloors, isOwnFloor, pattern, REGION_TERRAINS, terrain, texture } from "./textures";
 import { layersOf, layerState, softOf, type CrossKind, type Door, type DoorKind, type Item, type Light, type LightKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { openSize, sizeText } from "./sizeui";
@@ -100,7 +102,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   setLive({ id: doc.id, save, doc: () => ed.doc, busy: () => ed.busy || document.activeElement === name, load: (d) => { ed.load(d); name.value = d.name; dirty = false; panelView(); } });
   const synced = () => ed.refresh(); addEventListener("sync-data", synced);
   let tag = lookTag(); const restyled = () => { if (tag !== lookTag()) { tag = lookTag(); dirty = true; clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1200); } changed(); if (set.tool === "layers") panelView(); }; addEventListener("look", restyled);
-  dirty = true; saveTimer = window.setTimeout(save, 600);
+  dirty = true; saveTimer = window.setTimeout(save, 600); void protect();
   void navigator.storage?.persist?.();
 
   function pickTool(to: Menu, keep = false) {

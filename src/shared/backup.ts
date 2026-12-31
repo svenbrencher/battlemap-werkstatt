@@ -1,8 +1,9 @@
 import { locale, tr } from "./i18n";
-import { deliver, dialog, h, segmented, toast } from "./ui";
+import { isKept, lastSaved, saved } from "./keep";
+import { deliver, FILE_TYPE, dialog, h, segmented, toast } from "./ui";
 
 /**
- * Sicherung aller Werkzeuge in einer Datei. Jedes Werkzeug liefert seinen Teil als BackupTool, die Liste steht in src/backups.ts.
+ * Sicherung aller Werkzeuge in einer Datei. Jedes Werkzeug liefert seinen Teil als BackupTool, die Liste steht in src/tools.ts.
  * Laden ergänzt und ersetzt, löscht aber nie. Zugangsdaten gehören nicht hinein, weil die Datei weitergegeben werden kann.
  */
 export type Prefer = "newer" | "file";
@@ -12,6 +13,8 @@ export interface BackupTool {
   /** Einstellungen in localStorage, die mitgesichert werden. Niemals Schlüssel oder Passwörter. */
   settings: string[];
   collect(): Promise<Record<string, unknown[]>>;
+  /** Älteste und neueste Änderung, null ohne Daten. */
+  times(): Promise<{ first: number; last: number } | null>;
   /** Vergleicht mit dem Gerät. put schreibt alles oder nichts. */
   compare(data: Record<string, unknown>): Promise<{ rows: Row[]; bad: number; empty: boolean; put(p: Prefer): Promise<void> }>;
 }
@@ -31,10 +34,11 @@ export async function writeBackup(tools: BackupTool[]): Promise<{ blob: Blob; co
     Object.entries(await t.collect()).forEach(([k, list], j) => { parts.push(`${j ? "," : ""}${JSON.stringify(k)}:[`); list.forEach((x, n) => { parts.push((n ? ",\n" : "\n") + JSON.stringify(x)); count++; }); parts.push("]"); });
     parts.push("}");
   }
-  return { blob: new Blob([...parts, "}}"], { type: "application/json" }), count };
+  return { blob: new Blob([...parts, "}}"], { type: FILE_TYPE }), count };
 }
 export function readBackup(text: string): Backup {
   let b: Backup; try { b = JSON.parse(text); } catch { throw new Error("Diese Datei ist beschädigt oder keine Sicherung der D&D-Werkstatt."); }
+  if ((b as unknown as { grid?: unknown } | null)?.grid) throw new Error("Das ist eine einzelne Karte. Öffne sie in der Battlemap-Werkstatt über „Karte oder Set öffnen“.");
   if (!isBackup(b) || !b.tools || typeof b.tools !== "object") throw new Error("Diese Datei ist beschädigt oder keine Sicherung der D&D-Werkstatt.");
   if (b.version !== 1) throw new Error("Diese Sicherung stammt aus einer neueren Fassung der App. Lade die Seite neu und versuche es noch einmal.");
   return b;
@@ -56,22 +60,25 @@ const mb = (n: number) => `${Math.max(0.1, n / 1e6).toLocaleString(locale(), { m
 export function openBackup(tools: BackupTool[]) {
   let blob: Blob | null = null;
   // Die Datei liegt schon bereit, bevor getippt wird: Das Teilen-Menü öffnet sich auf iPhone und iPad nur direkt nach dem Tippen.
-  const save = h("button", { type: "button", class: "main", disabled: true, onclick: () => { if (blob) void deliver(blob, `dnd-werkstatt-${day()}.json`); } }, "Sicherung speichern");
+  const save = h("button", { type: "button", class: "main", disabled: true, onclick: async () => { if (blob && (await deliver(blob, `dnd-werkstatt-${day()}.DNDWbackup`))) saved(); } }, "Sicherung speichern");
   const size = h("p", { class: "hint" }, "Daten werden zusammengestellt …");
-  const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async () => {
+  // Ohne accept: iPhone und iPad grauen Dateien mit unbekannter Endung sonst aus.
+  const file = h("input", { type: "file", hidden: true, onchange: async () => {
     const f = file.files?.[0]; file.value = ""; if (!f) return;
     try { const b = readBackup(await f.text()); d.close(); await openRestore(b, tools); } catch (e) { toast((e as Error).message); }
   } });
+  const guard = h("small", null), last = h("small", null, lastSaved() ? `Letzte Sicherung: ${new Date(lastSaved()).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" })}` : "Auf diesem Gerät wurde noch keine Sicherung gespeichert.");
   const d = dialog("Daten sichern", h("div", { class: "stack" },
     h("p", null, "Alle Karten, eigenen Elemente, Böden, Stile und Einstellungen dieses Geräts in einer Datei."), size,
     h("div", { class: "row" }, save, h("button", { type: "button", onclick: () => file.click() }, "Sicherung laden")), file,
-    h("small", null, "Der Zugang zum Geräte-Sync ist aus Sicherheitsgründen nicht enthalten.")));
+    h("small", null, "Der Zugang zum Geräte-Sync ist aus Sicherheitsgründen nicht enthalten."), last, guard));
+  void isKept().then((k) => { guard.textContent = tr(k ? "Dieser Browser hat zugesagt, Deine Daten nicht von selbst zu löschen." : "Dieser Browser kann Daten löschen, wenn Du die App lange nicht benutzt. Lege sie auf den Home-Bildschirm und sichere regelmäßig."); });
   writeBackup(tools).then((r) => { blob = r.blob; save.disabled = false; size.textContent = tr(`Umfang: ${r.count} Einträge, ${mb(r.blob.size)}`); }, () => { size.textContent = tr("Der Browserspeicher antwortet nicht."); });
 }
 
 export async function openRestore(b: Backup, tools: BackupTool[]) {
   const plans = await Promise.all(tools.filter((t) => b.tools[t.id]).map((t) => t.compare(b.tools[t.id])));
-  const rows = plans.flatMap((p) => p.rows), differ = rows.some((r) => r.differ), bad = plans.reduce((a, p) => a + p.bad, 0);
+  const rows = plans.flatMap((p) => p.rows), differ = rows.some((r) => r.differ), ids = tools.map((t) => t.id), lost = Object.entries(b.tools).filter(([k]) => !ids.includes(k)).flatMap(([, v]) => Object.values(v ?? {})).reduce<number>((a, l) => a + (Array.isArray(l) ? l.length : 0), 0), bad = plans.reduce((a, p) => a + p.bad, lost);
   let prefer: Prefer = "newer", done = false;
   const all = h("input", { type: "checkbox", checked: plans.every((p) => p.empty) });
   const choose = h("div", { class: "stack" });

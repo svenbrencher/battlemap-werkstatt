@@ -1,7 +1,9 @@
 import { describe as suite, expect, it } from "vitest";
+import { battlemapsSync } from "../src/battlemaps/sync";
+import { knows } from "../src/shared/sync";
 import { allParts, EDGE, kindOf, LAP, SPAN, usedParts } from "../src/battlemaps/parts";
 import { createMap, PRESETS } from "../src/battlemaps/presets";
-import { plan } from "../src/battlemaps/github";
+import { plan } from "../src/shared/github";
 import { everything, gridFor, harden, likeness, makeSheets, parseLook, styleable, TEST_SHEET } from "../src/battlemaps/looks";
 import { commonPrompt } from "../src/battlemaps/prompts";
 import { PROPS } from "../src/battlemaps/props";
@@ -80,5 +82,5 @@ suite("Stildateien", () => {
     const l = { id: "s-abc", name: "A", prompt: "p", sheets: [TEST_SHEET, { ids: [], cols: 1, rows: 1 }], at: 1 }; expect(parseLook(l)).toEqual({ ...l, sheets: [TEST_SHEET] });
     expect(parseLook(null)).toBeNull(); expect(parseLook({ ...l, ref: "http://x" })).toBeNull();
   });
-  it("der Geräte-Sync holt Stile und lässt fremde Dateien liegen", () => { const p = plan(new Map(), new Map(), new Map([["stile/s-3d_tree-oak.json", "a"], ["anderes/x.json", "b"]]), new Set()); expect(p.pull).toEqual(["stile/s-3d_tree-oak.json"]); });
+  it("der Geräte-Sync holt Stile und lässt fremde Dateien liegen", () => { const p = plan(new Map(), new Map(), new Map([["stile/s-3d_tree-oak.json", "a"], ["anderes/x.json", "b"]]), new Set(), (f) => knows([battlemapsSync], f)); expect(p.pull).toEqual(["stile/s-3d_tree-oak.json"]); });
 });

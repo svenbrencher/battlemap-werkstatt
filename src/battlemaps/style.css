@@ -97,9 +97,6 @@ dialog.wide { width: min(980px, calc(100vw - 20px)); }
 @media (max-width: 480px) { .names li { grid-template-columns: 70px minmax(0, 1fr) 36px; gap: 8px; } .names img { width: 70px; } .names .ico { width: 36px; } }
 @media (max-width: 400px) { .tools button { font-size: 13px; } }
 details summary { cursor: pointer; padding: 9px 0; color: var(--soft); } details[open] summary { color: inherit; font-weight: 700; } details > * + * { margin-top: 10px; }
-.sync::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 9px; background: var(--soft); }
-.sync[data-kind=ok]::before { background: var(--ok); } .sync[data-kind=error]::before { background: var(--bad); } .sync[data-kind=off]::before { display: none; }
-.err { color: var(--bad); font-weight: 700; } .err:empty { display: none; }
 .namer, .scale { display: flex; gap: 8px; align-items: center; } .namer input { flex: 1; } .scale input { width: 100px; }
 .trip { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px 16px; } .trip div { display: grid; } .trip dt { color: var(--soft); font-size: 15px; } .trip dd { margin: 0; font-weight: 700; }
 @media (max-width: 719px) { .tiles.fit .tile { flex: 1 1 0; width: auto; min-width: 0; } .tiles.fit canvas { width: 100%; height: auto; aspect-ratio: 1; max-width: 70px; } }

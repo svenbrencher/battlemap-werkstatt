@@ -59,11 +59,14 @@ export function dialog(title: string, ...body: Kid[]): HTMLDialogElement {
 
 const touch = () => matchMedia("(pointer: coarse)").matches;
 /** Auf iPhone und iPad über das Teilen-Menü (Dateien, AirDrop), sonst als Download. */
-export async function deliver(blob: Blob, name: string) {
+/** Eigene Endungen: neutraler Typ, damit kein Browser „.json“ anhängt oder die Datei von selbst öffnet. */
+export const FILE_TYPE = "application/octet-stream";
+/** false: abgebrochen. */
+export async function deliver(blob: Blob, name: string): Promise<boolean> {
   const file = new File([blob], name, { type: blob.type });
   if (touch() && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; } catch (e) { if ((e as Error).name === "AbortError") return; }
+    try { await navigator.share({ files: [file] }); return true; } catch (e) { if ((e as Error).name === "AbortError") return false; }
   }
-  const a = h("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  const a = h("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); return true;
 }
 export const slug = (s: string) => s.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "karte";
