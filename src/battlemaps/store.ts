@@ -58,6 +58,11 @@ export async function putAll(d: { maps: Saved[]; assets: Asset[]; looks: LookRec
   await end;
 }
 
+export async function clearAll() {
+  const names = ["maps", "assets", "looks"], t = (await db()).transaction(names, "readwrite");
+  await new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); for (const n of names) t.objectStore(n).clear(); });
+}
+
 /** Prüft eine Kartendatei gründlich genug, dass eine kaputte Datei den Editor nicht blockiert. */
 export function parseMap(text: string): MapDoc {
   const bad = () => new Error("Das ist keine Kartendatei aus der Battlemap-Werkstatt.");

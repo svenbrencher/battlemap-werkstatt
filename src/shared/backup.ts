@@ -1,5 +1,6 @@
 import { locale, tr } from "./i18n";
 import { isKept, lastSaved, saved } from "./keep";
+import { openReset } from "./reset";
 import { deliver, FILE_TYPE, dialog, h, segmented, toast } from "./ui";
 
 /**
@@ -13,13 +14,16 @@ export interface BackupTool {
   /** Einstellungen in localStorage, die mitgesichert werden. Niemals Schlüssel oder Passwörter. */
   settings: string[];
   collect(): Promise<Record<string, unknown[]>>;
+  /** Löscht alle Daten dieses Werkzeugs vom Gerät, ohne sie für den Geräte-Sync als gelöscht zu vermerken. */
+  clear(): Promise<void>;
   /** Älteste und neueste Änderung, null ohne Daten. */
   times(): Promise<{ first: number; last: number } | null>;
   /** Vergleicht mit dem Gerät. put schreibt alles oder nichts. */
   compare(data: Record<string, unknown>): Promise<{ rows: Row[]; bad: number; empty: boolean; put(p: Prefer): Promise<void> }>;
 }
 interface Backup { kind: string; version: number; at: number; tools: Record<string, Record<string, unknown>>; settings: Record<string, string> }
-const KIND = "dnd-werkstatt-backup", LANGS = "battlemap-languages", SHARED = ["battlemap-theme", "battlemap-language", LANGS];
+const KIND = "dnd-werkstatt-backup", LANGS = "battlemap-languages";
+export const SHARED = ["battlemap-theme", "battlemap-language", LANGS];
 /** Listen werden zusammengeführt, damit eigene Favoriten und Sprachen dieses Geräts nicht verschwinden. */
 const LISTS = ["favoriten", "zuletzt", LANGS];
 
@@ -68,10 +72,11 @@ export function openBackup(tools: BackupTool[]) {
     try { const b = readBackup(await f.text()); d.close(); await openRestore(b, tools); } catch (e) { toast((e as Error).message); }
   } });
   const guard = h("small", null), last = h("small", null, lastSaved() ? `Letzte Sicherung: ${new Date(lastSaved()).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" })}` : "Auf diesem Gerät wurde noch keine Sicherung gespeichert.");
-  const d = dialog("Daten sichern", h("div", { class: "stack" },
+  const d = dialog("Daten verwalten", h("div", { class: "stack" },
     h("p", null, "Alle Karten, eigenen Elemente, Böden, Stile und Einstellungen dieses Geräts in einer Datei."), size,
     h("div", { class: "row" }, save, h("button", { type: "button", onclick: () => file.click() }, "Sicherung laden")), file,
-    h("small", null, "Der Zugang zum Geräte-Sync ist aus Sicherheitsgründen nicht enthalten."), last, guard));
+    h("small", null, "Der Zugang zum Geräte-Sync ist aus Sicherheitsgründen nicht enthalten."), last, guard,
+    h("div", { class: "row" }, h("button", { type: "button", onclick: () => { d.close(); openReset(tools, () => openBackup(tools)); } }, "App zurücksetzen"))));
   void isKept().then((k) => { guard.textContent = tr(k ? "Dieser Browser hat zugesagt, Deine Daten nicht von selbst zu löschen." : "Dieser Browser kann Daten löschen, wenn Du die App lange nicht benutzt. Lege sie auf den Home-Bildschirm und sichere regelmäßig."); });
   writeBackup(tools).then((r) => { blob = r.blob; save.disabled = false; size.textContent = tr(`Umfang: ${r.count} Einträge, ${mb(r.blob.size)}`); }, () => { size.textContent = tr("Der Browserspeicher antwortet nicht."); });
 }

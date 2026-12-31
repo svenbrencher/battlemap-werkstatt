@@ -4,7 +4,7 @@ import { putSettings, readBackup, writeBackup, type BackupTool } from "../src/sh
 
 const store = new Map<string, string>();
 beforeEach(() => { store.clear(); vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }); });
-const tool = (data: Record<string, unknown[]>): BackupTool => ({ id: "probe", settings: ["favoriten", "stil"], collect: async () => data, times: async () => null, compare: async () => ({ rows: [], bad: 0, empty: true, put: async () => {} }) });
+const tool = (data: Record<string, unknown[]>): BackupTool => ({ id: "probe", settings: ["favoriten", "stil"], collect: async () => data, times: async () => null, clear: async () => {}, compare: async () => ({ rows: [], bad: 0, empty: true, put: async () => {} }) });
 
 describe("Sicherung", () => {
   it("schreibt lesbares JSON und nie den Sync-Zugang", async () => {

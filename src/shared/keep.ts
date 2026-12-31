@@ -7,6 +7,7 @@ const time = (k: string) => { try { return Number(localStorage.getItem(k)) || 0;
 const stamp = (k: string, t: number) => { try { localStorage.setItem(k, String(t)); } catch { /* privates Fenster */ } dispatchEvent(new Event("backup")); };
 export const saved = () => stamp(LAST, Date.now());
 export const later = () => stamp(LATER, Date.now() + 7 * DAY);
+export const forgetReminders = () => { localStorage.removeItem(LAST); localStorage.removeItem(LATER); };
 export const lastSaved = () => time(LAST);
 
 export const isKept = async () => { try { return !!(await navigator.storage?.persisted?.()); } catch { return false; } };

@@ -19,6 +19,9 @@ export interface SyncTool {
 /** Gehört die Datei zu einem dieser Werkzeuge? */
 export const knows = (list: SyncTool[], path: string) => /^[a-z]+\/[A-Za-z0-9_-]{1,64}\.json$/.test(path) && list.some((t) => t.dirs.includes(path.split("/")[0]));
 let tools: SyncTool[] = [];
+/** Trennt das Gerät. Im Repo bleibt alles. */
+export function forgetSync() { for (const k of [CONF, BASE, GONE]) localStorage.removeItem(k); clearTimeout(timer); timer = 0; }
+export const syncDone = () => state.kind === "ok";
 export function startSync(t: SyncTool[]) {
   tools = t;
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" || timer) void syncNow(); });
@@ -129,7 +132,7 @@ function openSync() {
         h("p", { class: "hint" }, "Der Abgleich läuft beim Öffnen, beim Bearbeiten und beim Verlassen der App. Einstellungen, Favoriten und der gewählte Stil bleiben auf dem Gerät."),
         h("div", { class: "row" }, h("button", { type: "button", class: "main", disabled: state.kind === "busy", onclick: () => void syncNow() }, "Jetzt abgleichen"),
           h("button", { type: "button", onclick: () => { renew = true; draw(); } }, "Schlüssel erneuern"),
-          h("button", { type: "button", onclick: () => { for (const k of [CONF, BASE, GONE]) localStorage.removeItem(k); clearTimeout(timer); dispatchEvent(new Event("backup")); show("off"); toast("Getrennt. Deine Daten bleiben auf diesem Gerät und im Repo."); } }, "Gerät trennen")));
+          h("button", { type: "button", onclick: () => { forgetSync(); dispatchEvent(new Event("backup")); show("off"); toast("Getrennt. Deine Daten bleiben auf diesem Gerät und im Repo."); } }, "Gerät trennen")));
       return;
     }
     const repo = h("input", { type: "text", value: cfg ? `${cfg.owner}/${cfg.repo}` : REPO, autocapitalize: "off", spellcheck: false }), key = h("input", { type: "password", autocomplete: "off", placeholder: "github_pat_…" }), err = h("p", { class: "err", role: "alert" });

@@ -2,7 +2,7 @@ import type { BackupTool, Prefer } from "../shared/backup";
 import { unmarkGone } from "../shared/sync";
 import { parseAssets, type Asset } from "./assets";
 import { isSkin, parseLook, type LookRecord } from "./looks";
-import { blankCard, listAssets, listLooks, listMaps, parseMap, putAll } from "./store";
+import { blankCard, clearAll, listAssets, listLooks, listMaps, parseMap, putAll } from "./store";
 import type { MapDoc } from "./types";
 
 const tryMap = (x: unknown): MapDoc | null => { try { return parseMap(JSON.stringify(x)); } catch { return null; } };
@@ -23,6 +23,7 @@ export const battlemapsBackup: BackupTool = {
   id: "battlemaps",
   settings: ["favoriten", "zuletzt", "export", "makro", "prompt-2", "stil", "sortierung"],
   async collect() { return { maps: (await listMaps()).map((m) => m.doc), assets: await listAssets(), looks: await listLooks() }; },
+  clear: clearAll,
   async times() {
     const m = await listMaps(), a = await listAssets(), l = await listLooks(); if (!m.length && !a.length && !l.length) return null;
     return { first: Math.min(...m.map((x) => x.doc.created), ...a.map((x) => x.created), ...l.map((x) => x.at)), last: Math.max(...m.map((x) => x.updated), ...a.map((x) => x.created), ...l.map((x) => x.at)) };

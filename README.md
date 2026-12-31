@@ -18,15 +18,17 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 
 ## Daten sichern
 
-*Daten sichern* auf der Startseite speichert alles in einer Datei: Karten, eigene Elemente, Böden, Stile und Einstellungen. Der Zugang zum Geräte-Sync ist nicht enthalten. Laden ergänzt den Bestand und löscht nichts. Bei Abweichungen wählst Du zwischen der neueren Fassung und der aus der Datei.
+*Daten verwalten* auf der Startseite speichert alles in einer Datei: Karten, eigene Elemente, Böden, Stile und Einstellungen. Der Zugang zum Geräte-Sync ist nicht enthalten. Laden ergänzt den Bestand und löscht nichts. Bei Abweichungen wählst Du zwischen der neueren Fassung und der aus der Datei.
 
 | Endung | Inhalt | Öffnen |
 |---|---|---|
-| `.DNDWbackup` | alles | *Daten sichern → Sicherung laden* |
+| `.DNDWbackup` | alles | *Daten verwalten → Sicherung laden* |
 | `.DNDWmap` | eine Karte samt eigener Elemente und Bilder darauf | *Karte oder Set öffnen* in der Battlemap-Werkstatt |
 | `.DNDWset` | ein Set eigener Elemente | *Karte oder Set öffnen* in der Battlemap-Werkstatt |
 
 Innen sind alle drei JSON, Bilder stecken als Data-URL darin. Ältere `.json`-Dateien lassen sich weiter öffnen.
+
+*App zurücksetzen* im selben Fenster löscht wahlweise nur die Einstellungen oder alles auf diesem Gerät. Das Repo des Geräte-Syncs bleibt unberührt.
 
 ### Regeln für Änderungen am Format
 

@@ -1046,5 +1046,18 @@
  "Geräte-Sync der D&D-Werkstatt": "D&D Workshop device sync",
  "Repo:": "Repo:",
  "Getrennt. Deine Daten bleiben auf diesem Gerät und im Repo.": "Disconnected. Your data stays on this device and in the repo.",
- "Deine Daten liegen in einem privaten GitHub-Repo in Deinem Konto. Jedes Gerät gleicht sich damit ab.": "Your data is stored in a private GitHub repo in your account. Every device syncs with it."
+ "Deine Daten liegen in einem privaten GitHub-Repo in Deinem Konto. Jedes Gerät gleicht sich damit ab.": "Your data is stored in a private GitHub repo in your account. Every device syncs with it.",
+ "Daten verwalten": "Manage data",
+ "App zurücksetzen": "Reset app",
+ "Nur Einstellungen": "Settings only",
+ "Alles löschen": "Delete everything",
+ "Alles gelöscht. Die App startet wie beim ersten Mal.": "Everything deleted. The app starts as it did the first time.",
+ "Die Einstellungen sind zurückgesetzt.": "The settings have been reset.",
+ "Löscht alle Karten, eigenen Elemente, Böden, Stile und Einstellungen von diesem Gerät. Das lässt sich nicht rückgängig machen.": "Deletes all maps, custom elements, floors, styles and settings from this device. This cannot be undone.",
+ "Setzt Aussehen, Sprache, gewählten Stil, Favoriten und Exportvorgaben zurück. Karten, eigene Elemente, Stile und der Geräte-Sync bleiben.": "Resets appearance, language, selected style, favorites and export defaults. Maps, custom elements, styles and device sync are kept.",
+ "Das Gerät wird auch vom Geräte-Sync getrennt. Im Repo und auf Deinen anderen Geräten bleibt alles erhalten.": "This device is also disconnected from device sync. Everything stays in the repo and on your other devices.",
+ "Der letzte Abgleich ist nicht abgeschlossen. Neue Änderungen könnten verloren gehen.": "The last sync did not finish. Recent changes could be lost.",
+ "Alles löschen und neu starten": "Delete everything and restart",
+ "Einstellungen zurücksetzen": "Reset settings",
+ "Erst sichern": "Back up first"
 }
