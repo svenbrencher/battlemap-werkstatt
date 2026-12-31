@@ -1,6 +1,7 @@
 import { markGone } from "../shared/sync";
 import { parseSun } from "./sun";
 import type { Asset } from "./assets";
+import type { Template } from "./templates";
 import type { LookRecord } from "./looks";
 import { isOwn, PROPS } from "./props";
 import { isTerrain } from "./textures";
@@ -14,8 +15,8 @@ export const blankCard = (doc: MapDoc): Saved => ({ id: doc.id, name: doc.name, 
 let dbp: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
   return (dbp ??= new Promise((ok, no) => {
-    const r = indexedDB.open("battlemap-werkstatt", 3);
-    r.onupgradeneeded = () => { for (const s of ["maps", "assets", "looks"]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: "id" }); };
+    const r = indexedDB.open("battlemap-werkstatt", 4);
+    r.onupgradeneeded = () => { for (const s of ["maps", "assets", "looks", "templates"]) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: "id" }); };
     r.onsuccess = () => {
       // Ein zweiter, neuerer Tab darf die Datenbank aktualisieren, statt an diesem hier hängen zu bleiben
       r.result.onversionchange = () => { r.result.close(); dbp = null; };
@@ -45,21 +46,25 @@ export const lookKeys = async () => (await tx<IDBValidKey[]>("readonly", (s) => 
 export const skinsOf = (look: string) => tx<LookRecord[]>("readonly", (s) => s.getAll(IDBKeyRange.bound(`${look}_`, `${look}_\uffff`)), "looks");
 export async function putLooks(list: LookRecord[]) { if (list.length) await tx("readwrite", (s) => list.map((a) => s.put(a))[list.length - 1], "looks"); }
 export async function deleteLooks(ids: string[], bySync = false) { if (!ids.length) return; await tx("readwrite", (s) => ids.map((i) => s.delete(i))[ids.length - 1], "looks"); if (!bySync) for (const i of ids) markGone(`stile/${i}.json`); }
+export const listTemplates = async () => (await tx<Template[]>("readonly", (s) => s.getAll(), "templates")).sort((a, b) => b.at - a.at);
+export const getTemplate = (id: string) => tx<Template | undefined>("readonly", (s) => s.get(id), "templates");
+export async function putTemplates(list: Template[]) { if (list.length) await tx("readwrite", (s) => list.map((a) => s.put(a))[list.length - 1], "templates"); }
+export async function deleteTemplate(id: string, bySync = false) { await tx("readwrite", (s) => s.delete(id), "templates"); if (!bySync) markGone(`vorlagen/${id}.json`); }
 /** Alle oder keines: ein halbes Set wäre schwer zu bemerken. */
 export async function putAssets(list: Asset[]) {
   if (list.length) await tx("readwrite", (s) => list.map((a) => s.put(a))[list.length - 1], "assets");
 }
 
 /** Schreibt eine Sicherung zurück, alles oder nichts. */
-export async function putAll(d: { maps: Saved[]; assets: Asset[]; looks: LookRecord[] }) {
-  const names = ["maps", "assets", "looks"] as const, t = (await db()).transaction(names, "readwrite");
+export async function putAll(d: { maps: Saved[]; assets: Asset[]; looks: LookRecord[]; templates: Template[] }) {
+  const names = ["maps", "assets", "looks", "templates"] as const, t = (await db()).transaction(names, "readwrite");
   const end = new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); });
   for (const n of names) for (const x of d[n]) t.objectStore(n).put(x);
   await end;
 }
 
 export async function clearAll() {
-  const names = ["maps", "assets", "looks"], t = (await db()).transaction(names, "readwrite");
+  const names = ["maps", "assets", "looks", "templates"], t = (await db()).transaction(names, "readwrite");
   await new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); for (const n of names) t.objectStore(n).clear(); });
 }
 

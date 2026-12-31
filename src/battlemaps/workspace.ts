@@ -22,6 +22,7 @@ import { drawWalls, renderMap, STYLES, WALLS } from "./render";
 import { openImport, openSet } from "./sheet";
 import { savedOf } from "./start";
 import { saveMap } from "./store";
+import { isTemplate, removeTemplate, saveTemplate, templatePic, templates, type Template } from "./templates";
 import { setLive } from "./sync";
 import { syncSoon } from "../shared/sync";
 import { protect } from "../shared/keep";
@@ -29,7 +30,7 @@ import { allFloors, isOwnFloor, pattern, REGION_TERRAINS, terrain, texture } fro
 import { layersOf, layerState, softOf, type CrossKind, type Door, type DoorKind, type Item, type Light, type LightKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { openSize, sizeText } from "./sizeui";
 import { openThemes, themeName } from "../shared/themes";
-import { h, icon, segmented, toast } from "../shared/ui";
+import { dialog, h, icon, segmented, toast } from "../shared/ui";
 
 /** Boden, Wände und Türen teilen sich auf Battlemaps ein Werkzeug. */
 const ROOM = [["ground", "Boden"], ["wall", "Wände"], ["door", "Türen"]] as [RoomTool, string][];
@@ -127,7 +128,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     const pickOf = <T extends string>(label: string, opts: [T, string][], v: T, on: (v: T) => void) => h("select", { "aria-label": label, onchange: (e: Event) => { on((e.target as HTMLSelectElement).value as T); (e.target as HTMLElement).blur(); } }, opts.map(([k, t]) => h("option", { value: k, selected: k === v }, t)));
     const kids: Node[] = [], lock = () => { const on = ed.locked, q = b(on ? "lock" : "unlock", on ? "Entsperren" : "Sperren", () => ed.setLock(!on)); q.setAttribute("aria-pressed", String(on)); return q; };
     if (ed.locked && s.type !== "door") {
-      const n = s.type === "items" ? `${ed.chosen.length} Elemente` : s.type === "wall" ? WALLS.find((w) => w.id === (o as Wall).style)!.name : s.type === "route" ? ROUTES.find((r) => r.id === (o as Route).kind)!.name : (o as Item).label || prop((o as Item).def)!.name;
+      const n = s.type === "items" ? `${ed.chosen.length + ed.chosenWalls.length} Teile` : s.type === "wall" ? WALLS.find((w) => w.id === (o as Wall).style)!.name : s.type === "route" ? ROUTES.find((r) => r.id === (o as Route).kind)!.name : (o as Item).label || prop((o as Item).def)!.name;
       actions.replaceChildren(h("div", { class: "acts" }, h("strong", null, n), h("small", null, "gesperrt"), lock(), ...(s.type === "item" || s.type === "items" ? [b("copy", "Duplizieren", () => ed.duplicate())] : []))); return;
     }
     if (ed.nodes) {
@@ -137,11 +138,12 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     const points = () => b("nodes", "Punkte bearbeiten", () => { if (set.tool !== "select") pickTool("select", true); ed.editNodes(true); });
     const stack = () => { const q = b("stack", "Reihenfolge", () => { stacking = !stacking; drawActions(); }); q.setAttribute("aria-expanded", String(stacking)); q.setAttribute("aria-pressed", String(stacking)); return q; };
     if (s.type === "items") {
-      const l = ed.chosen, one = !!l[0]?.g && l.every((i) => i.g === l[0].g);
-      kids.push(h("strong", null, one ? `Gruppe (${l.length})` : `${l.length} Elemente`));
-      kids.push(one ? b("ungroup", "Gruppe auflösen", () => ed.ungroup()) : b("group", "Gruppieren", () => ed.group()));
+      const l = ed.chosen, w = ed.chosenWalls, one = !w.length && !!l[0]?.g && l.every((i) => i.g === l[0].g);
+      kids.push(h("strong", null, one ? `Gruppe (${l.length})` : w.length ? `${l.length + w.length} Teile` : `${l.length} Elemente`));
+      if (ed.canGround) { const q = b("ground", "Boden mitnehmen", () => ed.takeGround(!s.ground)); q.setAttribute("aria-pressed", String(!!s.ground)); kids.push(q); }
+      if (!w.length) kids.push(one ? b("ungroup", "Gruppe auflösen", () => ed.ungroup()) : b("group", "Gruppieren", () => ed.group()));
       if (!region) kids.push(b("rotate", "Um 45 Grad drehen", () => ed.turn()));
-      kids.push(stack(), lock(), b("copy", "Duplizieren", () => ed.duplicate()));
+      kids.push(...(w.length ? [] : [stack()]), lock(), b("copy", "Duplizieren", () => ed.duplicate()), b("save", "Als Vorlage sichern", keepTemplate));
     } else if (s.type === "item") {
       const i = o as Item, d = prop(i.def)!;
       if (isText(i)) kids.push(h("input", { type: "text", value: i.label ?? "", "aria-label": "Text", maxLength: 40, onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); (e.target as HTMLElement).blur(); if (v && ed.doc.items.some((x) => x.id === i.id)) ed.updateItem(i.id, { label: v }); } }),
@@ -172,13 +174,25 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         h("input", { type: "color", value: l.color, "aria-label": "Lichtfarbe", onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value; (e.target as HTMLElement).blur(); if (ed.doc.lights?.some((x) => x.id === l.id)) ed.updateLight(l.id, { color: v }); } }), b("copy", "Duplizieren", () => ed.duplicate()));
     } else {
       const w = o as Wall;
-      kids.push(pickOf("Wandart", WALLS.map((x) => [x.id, x.name]), w.style, (k: WallStyle) => ed.updateWall(w.id, { style: k, low: !!WALLS.find((x) => x.id === k)!.low })), segmented("Höhe", HEIGHTS, w.low ? "low" : "full", (v) => ed.updateWall(w.id, { low: v === "low" })), ...(set.tool === "select" ? [points(), lock()] : []));
+      kids.push(pickOf("Wandart", WALLS.map((x) => [x.id, x.name]), w.style, (k: WallStyle) => ed.updateWall(w.id, { style: k, low: !!WALLS.find((x) => x.id === k)!.low })), segmented("Höhe", HEIGHTS, w.low ? "low" : "full", (v) => ed.updateWall(w.id, { low: v === "low" })), ...(set.tool === "select" ? [...(w.closed ? [b("content", "Raum mit Inhalt auswählen", () => ed.room(w.id))] : []), points(), lock()] : []));
     }
     if (s.type !== "cross") kids.push(b("trash", "Löschen", () => ed.remove()));
     const top: Node[] = [];
     // Nur auf einer Ebene gestapelt wird sichtbar getauscht, darum die Schritte direkt nebeneinander
     if (stacking && (s.type === "item" || s.type === "items")) top.push(h("div", { class: "stacking", role: "group", "aria-label": "Reihenfolge" }, ([["bottom", "Ganz nach hinten", "back", "Hinten"], ["down", "Eine Stufe nach hinten", "down", "Zurück"], ["up", "Eine Stufe nach vorn", "up", "Vor"], ["top", "Ganz nach vorn", "front", "Vorn"]] as const).map(([i, t, k, s]) => { const q = b(i, t, () => ed.order(k)); q.append(tr(s)); return q; })));
     actions.replaceChildren(...top, h("div", { class: "acts" }, ...kids));
+  }
+
+  function askName(title: string, value: string, done: string, on: (v: string) => Promise<unknown>) {
+    const field = h("input", { type: "text", value, maxLength: 60, required: true, placeholder: "z. B. Taverne, Wachraum" });
+    const q = dialog(title, h("form", { class: "stack", onsubmit: async (e: Event) => { e.preventDefault(); const v = field.value.trim(); if (!v) return; try { await on(v); q.close(); syncSoon(); toast(done); } catch { toast("Speichern klappt nicht. Vielleicht ist der Speicher voll."); } } }, h("label", { class: "field" }, h("span", null, "Name der Vorlage"), field), h("div", { class: "row" }, h("button", { type: "submit", class: "main" }, "Sichern"), h("button", { type: "button", onclick: () => q.close() }, "Abbrechen"))));
+    field.focus();
+  }
+  const keepTemplate = () => askName("Als Vorlage sichern", "", "Gesichert. Du findest sie unter „Elemente“ bei „Meine Vorlagen“.", async (v) => { const t = ed.template(v); if (t) { await saveTemplate(t); lib.view = "cat:Vorlagen"; lib.query = lib.tag = ""; } });
+  /** Umbenennen und Löschen für die gewählte Vorlage. */
+  function templateRow(t: Template) {
+    return h("div", { class: "opts tplrow" }, h("strong", null, raw(t.name)), h("button", { type: "button", onclick: () => askName("Vorlage umbenennen", t.name, "Umbenannt.", async (v) => { await saveTemplate({ ...t, name: v, at: Date.now() }); panelView(); }) }, "Umbenennen"),
+      h("button", { type: "button", onclick: () => { const q = dialog("Vorlage löschen", h("p", null, "Was Du damit schon auf Karten gesetzt hast, bleibt dort stehen."), h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: async () => { try { await removeTemplate(t.id); set.stamp = null; syncSoon(); } catch { toast("Löschen klappt gerade nicht."); } q.close(); panelView(); } }, "Löschen"), h("button", { type: "button", onclick: () => q.close() }, "Behalten"))); } }, "Löschen"));
   }
 
   /* ---------- Optionen je Werkzeug ---------- */
@@ -205,7 +219,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     if (set.tool === "select") kids.push(
       h("div", { class: "opts" }, segmented("Ziehen auf der Karte", [["pan", "Karte schieben"], ["band", "Rahmen"], ["lasso", "Lasso"]], set.multi || "pan", (v) => { set.multi = v === "pan" ? false : v; repaint(); })),
       h("div", { class: "opts" }, h("button", { type: "button", class: "withicon", onclick: () => picture.click() }, icon("picture"), "Bild einfügen"), snapBox()),
-      h("p", { class: "hint" }, set.multi ? `${set.multi === "band" ? "Zieh einen Rahmen um Elemente" : "Umkreise Elemente"}, um sie gemeinsam zu bewegen. Antippen nimmt einzelne dazu oder heraus. Die Karte bewegst Du mit zwei Fingern.` : `${region ? "Tippe einen Ort, einen Namen oder einen Weg an." : "Tippe ein Element, eine Wand oder eine Tür an."} Doppeltipp öffnet Gruppen und zeigt die Punkte von ${region ? "Wegen" : "Wänden"}.`));
+      h("p", { class: "hint" }, set.multi ? `${region ? (set.multi === "band" ? "Zieh einen Rahmen um Elemente" : "Umkreise Elemente") : set.multi === "band" ? "Zieh einen Rahmen um Elemente und Räume" : "Umkreise Elemente und Räume"}, um sie gemeinsam zu bewegen. Antippen nimmt einzelne dazu oder heraus. Die Karte bewegst Du mit zwei Fingern.` : `${region ? "Tippe einen Ort, einen Namen oder einen Weg an." : "Tippe ein Element, eine Wand oder eine Tür an."} Doppeltipp öffnet Gruppen und zeigt die Punkte von ${region ? "Wegen" : "Wänden"}.`));
     if (!region && ROOM.some(([k]) => k === set.tool)) kids.push(segmented("Räume", ROOM, set.tool as RoomTool, (v) => { lastRoom = v; pickTool("room"); }));
     if (set.tool === "ground") {
       const modes: [Settings["groundMode"], string][] = [["brush", "Pinsel"], ["cells", "Felder"]]; if (!ed.doc.grid.kind.startsWith("hex")) modes.push(["rect", "Rechteck"]); modes.push(["circle", "Kreis"]);
@@ -255,7 +269,8 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         h("p", { class: "hint" }, `${trip.note} Schwieriges Gelände ist nicht eingerechnet.`));
     }
     if (set.tool === "library") {
-      kids.push(bar(lib, "Elemente suchen"), tagRow(lib, repaint) ?? false, lib.view === "cat:Lampen" && glowBox(), tiles(...found()));
+      const t = templates.get(set.stamp ?? "");
+      kids.push(bar(lib, "Elemente suchen"), t ? templateRow(t) : false, tagRow(lib, repaint) ?? false, lib.view === "cat:Lampen" && glowBox(), tiles(...found()));
     }
     if (set.tool === "layers") {
       kids.push(h("ul", { class: "layers" }, layersOf(ed.doc).map((l) => { const s = layerState(ed.doc, l.id), put = (p: Partial<typeof s>) => { ed.sel = null; ed.patch({ layers: { ...ed.doc.layers, [l.id]: { ...s, ...p } } }); };
@@ -312,7 +327,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const changed = () => { if (["library", "ground", "door", "wall"].includes(set.tool)) panelView(); ed.refresh(); drawActions(); };
   const browse = (f: Filter) => openLibrary({ filter: f, current: f.floors ? set.paint : set.stamp, changed, add: f.floors ? importFloor : importProps,
     sheets: (ids, label) => openSheets({ doc: ed.doc, given: { label, ids } }), looks: () => openLooks({ doc: ed.doc }),
-    pic: (e) => (f.floors ? swatch(e.id as TerrainId) : preview(prop(e.id)!)),
+    pic: (e) => (f.floors ? swatch(e.id as TerrainId) : picOf(e)),
     pick: (e) => { if (f.floors) { set.paint = e.id as TerrainId; panelView(); } else choose(e); } });
   const importProps = () => openImport((id) => { lib.view = `set:${id}`; lib.query = lib.tag = ""; if (set.tool === "library") panelView(); });
   const importFloor = () => openFloorImport((id) => { floor.view = "eigene"; floor.query = floor.tag = ""; set.paint = id as TerrainId; if (set.tool === "ground") panelView(); });
@@ -320,22 +335,23 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const addFloor = () => h("button", { type: "button", class: "tile add", onclick: importFloor }, icon("plus"), "Importieren");
   const floorTiles = (pick: (id: Paint, label: string, pic: Node) => HTMLElement) => { const l = find(floor); return l.length ? l.map((e) => pick(e.id as TerrainId, e.name, swatch(e.id as TerrainId))) : [nothing(floor)]; };
   const glowBox = () => h("label", { class: "check" }, h("input", { type: "checkbox", checked: set.glow, onchange: (e: Event) => { set.glow = (e.target as HTMLInputElement).checked; } }), h("span", null, "Lampen und Feuer bringen ihr Licht mit"));
-  const found = (): HTMLElement[] => { const l = find(lib); return [...(l.length ? l.map((e) => propTile(prop(e.id)!)) : [nothing(lib)]), ...(lib.query ? [] : [add()])]; };
+  const found = (): HTMLElement[] => { const l = find(lib); return [...(l.length ? l.map(propTile) : [nothing(lib)]), ...(lib.query || lib.view === "cat:Vorlagen" ? [] : [add()])]; };
   function choose(e: Entry) {
     set.stamp = e.id; ed.sel = null; panelView(); refresh(); ed.draw(); panel.querySelector(".tiles [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "center" });
     toast(`Tippe auf die Karte, um „${e.name}“ zu setzen. Noch einmal darauf tippen wählt es aus.`);
   }
 
+  const picOf = (e: { id: string }) => { const t = templates.get(e.id); return t ? templatePic(t) : preview(prop(e.id)!); };
   function preview(p: PropDef): HTMLCanvasElement {
     const c = h("canvas", { width: 144, height: 144 }), x = c.getContext("2d")!, s = sprite(p, p.w > 2 || p.h > 2 ? 80 : 160), k = 136 / Math.max(s.w, s.h, 1.1);
     x.imageSmoothingQuality = "high"; x.drawImage(s.img, 72 - (s.w * k) / 2, 72 - (s.h * k) / 2, s.w * k, s.h * k); return c;
   }
 
   /** Antippen wählt das Element zum Stempeln, Ziehen legt es direkt auf die Karte. */
-  function propTile(p: PropDef): HTMLElement {
-    const b = h("button", { type: "button", class: "tile prop", "aria-pressed": String(set.stamp === p.id) }, preview(p), p.name, lacking(p.id) && lackMark());
+  function propTile(p: Entry): HTMLElement {
+    const b = h("button", { type: "button", class: "tile prop", "aria-pressed": String(set.stamp === p.id) }, picOf(p), isTemplate(p.id) ? raw(p.name) : p.name, lacking(p.id) && lackMark());
     let start: { x: number; y: number; id: number } | null = null, ghost: HTMLElement | null = null, dragged = false;
-    const end = (drop: boolean) => { ghost?.remove(); ghost = null; ed.dragEnd(drop); start = null; };
+    const end = (drop: boolean) => { ghost?.remove(); ghost = null; ed.dragEnd(drop, p.id); start = null; };
     b.addEventListener("pointerdown", (e) => { if (e.button) return; start = { x: e.clientX, y: e.clientY, id: e.pointerId }; dragged = false;
       // Schnelle Mausbewegungen verlassen die Kachel sonst, bevor das Ziehen erkannt ist. Finger sind ohnehin gebunden.
       if (e.pointerType !== "touch") b.setPointerCapture(e.pointerId); });
@@ -344,7 +360,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       if (!ghost) {
         if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8) return;
         b.setPointerCapture(e.pointerId); dragged = true; set.stamp = null; panel.querySelectorAll(".prop").forEach((q) => q.setAttribute("aria-pressed", "false"));
-        ghost = h("div", { class: "ghost" }, preview(p)); document.body.append(ghost);
+        ghost = h("div", { class: "ghost" }, picOf(p)); document.body.append(ghost);
       }
       // Auf Touchgeräten liegt das Element über dem Finger, sonst verdeckt er es.
       const y = e.clientY - (e.pointerType === "touch" ? 44 : 0), over = ed.dragOver(p.id, e.clientX, y);
@@ -354,7 +370,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     b.addEventListener("pointercancel", () => end(false));
     b.addEventListener("click", () => {
       if (dragged) { dragged = false; return; }
-      set.stamp = set.stamp === p.id ? null : p.id; ed.sel = null; panel.querySelectorAll(".prop").forEach((q) => q.setAttribute("aria-pressed", String(q === b && !!set.stamp))); refresh(); ed.draw();
+      set.stamp = set.stamp === p.id ? null : p.id; ed.sel = null; panel.querySelectorAll(".prop").forEach((q) => q.setAttribute("aria-pressed", String(q === b && !!set.stamp))); if (isTemplate(p.id) || panel.querySelector(".tplrow")) repaint(); refresh(); ed.draw();
       if (set.stamp) toast(`Tippe auf die Karte, um „${p.name}“ zu setzen. Noch einmal darauf tippen wählt es aus.`);
     });
     return b;

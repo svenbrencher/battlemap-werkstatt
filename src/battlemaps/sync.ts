@@ -3,7 +3,8 @@ import { locale } from "../shared/i18n";
 import { toast } from "../shared/ui";
 import { dropAsset, parseAssets, saveAssets } from "./assets";
 import { dropLooks, parseLook, refreshLooks, saveLooks } from "./looks";
-import { blankCard, deleteMap, getAsset, getLook, getMap, listAssets, listLooks, listMaps, parseMap, saveMap, type Saved } from "./store";
+import { blankCard, deleteMap, getAsset, getLook, getMap, getTemplate, listAssets, listLooks, listMaps, listTemplates, parseMap, saveMap, type Saved } from "./store";
+import { parseTemplate, removeTemplate, saveTemplate } from "./templates";
 import { uid, type MapDoc } from "./types";
 
 /** Die gerade geöffnete Karte. Sie wird nur ersetzt, solange niemand daran zeichnet. */
@@ -20,6 +21,7 @@ function check(path: string, text: string): string | null {
   try {
     if (path.startsWith("karten/")) { const d = parseMap(text); return d.id === idOf(path) ? JSON.stringify(d) : null; }
     if (path.startsWith("stile/")) { const l = parseLook(JSON.parse(text)); return l?.id === idOf(path) ? JSON.stringify(l) : null; }
+    if (path.startsWith("vorlagen/")) { const t = parseTemplate(JSON.parse(text)); return t?.id === idOf(path) ? JSON.stringify(t) : null; }
     const a = parseAssets([JSON.parse(text)])[0]; return a?.id === idOf(path) ? JSON.stringify(a) : null;
   } catch { return null; }
 }
@@ -28,7 +30,7 @@ const when = (t: number) => new Date(t).toLocaleString(locale(), { day: "numeric
 let looked = false;
 
 export const battlemapsSync: SyncTool = {
-  dirs: ["karten", "elemente", "stile"],
+  dirs: ["karten", "elemente", "stile", "vorlagen"],
   late: (path) => path.startsWith("karten/"),
   clash(path, a, b) {
     if (!path.startsWith("karten/")) return null;
@@ -46,7 +48,7 @@ export const battlemapsSync: SyncTool = {
     let seen = new Map<string, string>(), shown: MapDoc | null = null, skipped = 0;
     const open = (path: string) => !!live && path === `karten/${live.id}.json`;
     const now = async (path: string) => {
-      const x = path.startsWith("karten/") ? (await getMap(idOf(path)))?.doc : path.startsWith("stile/") ? await getLook(idOf(path)) : await getAsset(idOf(path));
+      const x = path.startsWith("karten/") ? (await getMap(idOf(path)))?.doc : path.startsWith("stile/") ? await getLook(idOf(path)) : path.startsWith("vorlagen/") ? await getTemplate(idOf(path)) : await getAsset(idOf(path));
       return x && (check(path, JSON.stringify(x)) ?? undefined);
     };
     const free = async (path: string) => !(open(path) && (live!.doc() !== shown || live!.busy())) && (await now(path)) === seen.get(path);
@@ -59,12 +61,14 @@ export const battlemapsSync: SyncTool = {
         for (const m of await listMaps()) add(`karten/${m.id}.json`, m.doc);
         for (const a of await listAssets()) add(`elemente/${a.id}.json`, a);
         for (const l of await listLooks()) add(`stile/${l.id}.json`, l);
+        for (const t of await listTemplates()) add(`vorlagen/${t.id}.json`, t);
         return new Map(seen);
       },
       async write(path, text) {
         if (!(await free(path))) return false;
         if (path.startsWith("elemente/")) { await saveAssets(parseAssets([JSON.parse(text)])); return true; }
         if (path.startsWith("stile/")) { await saveLooks([parseLook(JSON.parse(text))!], true); looked = true; return true; }
+        if (path.startsWith("vorlagen/")) { await saveTemplate(parseTemplate(JSON.parse(text))!); return true; }
         const d = parseMap(text), o = open(path);
         await saveMap(card(d));
         if (o && open(path)) { live!.load(d); toast("Neuere Fassung von einem anderen Gerät geladen."); }
@@ -72,7 +76,7 @@ export const battlemapsSync: SyncTool = {
       },
       async drop(path) {
         if (open(path) || !(await free(path))) return false;
-        if (path.startsWith("karten/")) await deleteMap(idOf(path), true); else if (path.startsWith("stile/")) { await dropLooks([idOf(path)], true); looked = true; } else await dropAsset(idOf(path));
+        if (path.startsWith("karten/")) await deleteMap(idOf(path), true); else if (path.startsWith("stile/")) { await dropLooks([idOf(path)], true); looked = true; } else if (path.startsWith("vorlagen/")) await removeTemplate(idOf(path), true); else await dropAsset(idOf(path));
         return true;
       },
     };

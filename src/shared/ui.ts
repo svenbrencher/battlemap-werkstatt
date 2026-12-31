@@ -26,6 +26,8 @@ const I: Record<string, string> = {
   layers: "M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5", undo: "M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3", redo: "M16 5l5 5-5 5M21 10H10a6 6 0 000 12h3",
   back: "M15 4l-8 8 8 8", export: "M12 15V3M7 8l5-5 5 5M4 14v6h16v-6", fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
   route: "M6 21c-3-5 9-6 6-10S6 7 11 3M17 21c-2-5 4-7 2-11", names: "M4 7V4h16v3M12 4v16M9 20h6", measure: "M3 16L16 3l5 5L8 21zM7 12l2.500 2.500M10.500 8.500L13 11M14 5l2.500 2.500", dice: "M4 4h16v16H4zM8.500 8.500v.1M15.500 8.500v.1M12 12v.1M8.500 15.500v.1M15.500 15.500v.1",
+  save: "M6 3h12v18l-6-5-6 5zM12 6v6M9 9h6",
+  content: "M3 3h18v18H3zM7 7h5v5H7zM15 14h2v3h-2zM8 16v.1",
   group: "M4 4h6v6H4zM14 14h6v6h-6zM13 7h4v4M7 13v4h4", ungroup: "M4 4h6v6H4zM14 14h6v6h-6zM20 4L4 20", stack: "M12 3l9 5-9 5-9-5zM3 14l9 5 9-5",
   top: "M4 3h16M12 21V8M7 13l5-5 5 5", up: "M12 20V6M6 12l6-6 6 6", down: "M12 4v14M6 12l6 6 6-6", bottom: "M4 21h16M12 3v13M7 11l5 5 5-5", grid: "M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z",
   light: "M12 3c4 4 6 6.500 6 10a6 6 0 01-12 0c0-2 1-3.500 2.500-5C9 10 10 11 11 11c.5-2.500 0-5 1-8z", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", copy: "M8 8h12v12H8zM4 16V4h12", rotate: "M20 5v5h-5M20 10a8 8 0 10.5 5", flip: "M12 3v18M9 7L3 17h6zM15 7l6 10h-6z",

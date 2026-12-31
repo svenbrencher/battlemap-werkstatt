@@ -7,14 +7,19 @@ import { prop } from "./props";
 import { cachedOp, drawItem, drawScene, hits, previewOp, renderGround, wallBox, type Box } from "./render";
 import { layerOf, layersOf, layerState, softOf, uid, type CrossKind, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type Light, type LightKind, type MapDoc, type Paint, type Pt, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { isText, itemSize, lineLength, nearRoute, num as len, routeBox, routeLine, smooth, UNIT } from "./region";
+import { bounds, contentOf, erase, extract, insert, pack, shift, type Parcel, type Shift } from "./parcel";
+import { isTemplate, templates, type Template } from "./templates";
 import { travel, tripOf, type TripChoice } from "./travel";
 import { crossings, joinAt, type Crossing } from "./ways";
 import { roomAt } from "./rooms";
 import { doorPose, nearestOnWalls, segments, simplify } from "./walls";
 
 export type Tool = "select" | "ground" | "wall" | "door" | "library" | "light" | "route" | "names" | "measure" | "layers";
-/** „items“: mehrere Elemente, ids nennt alle und id das erste. */
-export type Selection = { type: "item" | "items" | "wall" | "door" | "light" | "route" | "cross"; id: string; ids?: string[] } | null;
+/**
+ * „items“: mehrere Teile. ids nennt die Elemente, walls die Wände, id das erste davon. zones sind umfahrene Flächen,
+ * ops ist der mitgenommene Boden, sobald er einmal bewegt wurde. ground: Der Boden kommt mit.
+ */
+export type Selection = { type: "item" | "items" | "wall" | "door" | "light" | "route" | "cross"; id: string; ids?: string[]; walls?: string[]; zones?: Pt[][]; ops?: GroundOp[]; ground?: boolean } | null;
 export type Step = "front" | "up" | "down" | "back";
 
 export interface Settings {
@@ -39,7 +44,7 @@ type Gesture =
   | { k: "pinch"; d: number; x: number; y: number }
   | { k: "op"; op: GroundOp; start: Pt; seen: Set<string> }
   | { k: "wall"; pts: Pt[]; rect: boolean; free: boolean; round?: boolean }
-  | { k: "move"; start: Pt; orig: Item | Wall | Door | Light | Route; moved: boolean; tapped?: string[] }
+  | { k: "move"; start: Pt; orig: Item | Wall | Door | Light | Route; moved: boolean; tapped?: string[]; bare?: boolean }
   | { k: "band"; a: Pt; b: Pt; moved: boolean; path: Pt[] | null; hit: Selection }
   | { k: "turnway" | "sizeway"; o: Wall | Route; box: Box; start: Pt }
   | { k: "node"; base: MapDoc; i: number; fresh: boolean; moved: boolean; start: Pt }
@@ -87,6 +92,10 @@ export class Editor {
   private shift = false;
   private ghost: Item | null = null;
   private live: MapDoc | null = null;
+  /** Räume samt Inhalt, die gerade bewegt werden, und ihr Boden an der neuen Stelle. */
+  private cargo: Parcel | null = null;
+  private carried: GroundOp[] = [];
+  private flying: ReturnType<typeof insert> | null = null;
   private stop = new AbortController();
   private fitted = false;
   private told = false;
@@ -135,7 +144,10 @@ export class Editor {
     if (size || (next.soft ?? -1) !== (this.doc.soft ?? -1)) this.chunks.clear();
     this.invalidate(this.doc, next);
     this.doc = { ...next, updated: Date.now() };
-    if (this.sel?.type === "items") this.sel = this.selOf(this.sel.ids!.filter((id) => this.doc.items.some((i) => i.id === id)));
+    if (this.sel?.type === "items") {
+      const s = this.sel, ids = s.ids!.filter((id) => this.doc.items.some((i) => i.id === id)), walls = (s.walls ?? []).filter((id) => this.doc.walls.some((w) => w.id === id));
+      this.sel = this.selOf(ids, walls, { zones: s.zones, ops: s.ops, ground: s.ground });
+    }
     if (this.sel && !this.selected()) this.sel = null;
     this.tidyNodes();
     this.onChange(); this.onUI(); if (size) this.fit(); this.draw();
@@ -143,7 +155,7 @@ export class Editor {
   /** Änderungen, die nicht in den Verlauf gehören: Name, Sichtbarkeit, Raster. */
   patch(p: Partial<MapDoc>) { this.doc = { ...this.doc, ...p, updated: Date.now() }; if (p.soft !== undefined) this.chunks.clear(); this.onChange(); this.onUI(); this.draw(); }
   private step(from: MapDoc[], to: MapDoc[]) {
-    const d = from.pop(); if (!d) return;
+    const d = from.pop(); if (!d) return; if (this.mixed) this.sel = null; // Der Boden der Auswahl gehört zur anderen Fassung
     to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: { ...d.grid, show: this.doc.grid.show }, style: this.doc.style, dark: this.doc.dark, sun: this.doc.sun, region: this.doc.region, soft: this.doc.soft });
   }
   /** Läuft gerade eine Geste? */
@@ -162,19 +174,42 @@ export class Editor {
     if (s.type === "route") return this.doc.routes?.find((i) => i.id === s.id);
     if (s.type === "cross") return this.crossings().find((i) => i.id === s.id);
     if (s.type === "light") return this.doc.lights?.find((i) => i.id === s.id);
-    return s.type === "item" || s.type === "items" ? this.doc.items.find((i) => i.id === s.id) : s.type === "wall" ? this.doc.walls.find((i) => i.id === s.id) : this.doc.doors.find((i) => i.id === s.id);
+    if (s.type === "items") return this.doc.items.find((i) => i.id === s.id) ?? this.doc.walls.find((w) => w.id === s.id);
+    return s.type === "item" ? this.doc.items.find((i) => i.id === s.id) : s.type === "wall" ? this.doc.walls.find((i) => i.id === s.id) : this.doc.doors.find((i) => i.id === s.id);
   }
   /** Alle ausgewählten Elemente. */
   get chosen(): Item[] { const s = this.sel, ids = new Set(s?.type === "items" ? s.ids : s?.type === "item" ? [s.id] : []); return this.doc.items.filter((i) => ids.has(i.id)); }
-  private selOf(ids: string[]): Selection { return !ids.length ? null : ids.length === 1 ? { type: "item", id: ids[0] } : { type: "items", id: ids[0], ids }; }
+  /** Alle Wände einer Mehrfachauswahl. */
+  get chosenWalls(): Wall[] { const s = this.sel, ids = new Set(s?.type === "items" ? s.walls : []); return ids.size ? this.doc.walls.filter((w) => ids.has(w.id)) : []; }
+  /** Gehören Wände oder Boden zur Auswahl? */
+  get mixed(): boolean { const s = this.sel; return s?.type === "items" && (!!s.walls?.length || !!s.ground); }
+  private selOf(ids: string[], walls: string[] = [], more: { zones?: Pt[][]; ops?: GroundOp[]; ground?: boolean } = {}): Selection {
+    if (!walls.length && !(more.ground && ids.length) && ids.length < 2) return ids.length ? { type: "item", id: ids[0] } : null;
+    return { type: "items", id: ids[0] ?? walls[0], ids, walls, ...more };
+  }
+  /** Was die Auswahl umfasst, ohne Gesperrtes. */
+  private parcel(): Parcel { const s = this.sel!; return pack(this.doc, { items: this.loose, walls: this.chosenWalls.filter((w) => !w.lock), zones: s.zones ?? [], ops: s.ops, ground: !!s.ground && this.free("ground") }); }
+  private moved(m: Shift): MapDoc { const r = shift(this.doc, this.cargo!, m); this.carried = r.ops; return r.doc; }
+  /** Übernimmt eine Bewegung und merkt sich den Boden an der neuen Stelle. */
+  private settleCargo(next: MapDoc) { if (this.sel?.type === "items" && this.sel.ground) this.sel = { ...this.sel, ops: this.carried, zones: [] }; this.cargo = null; this.carried = []; this.commit(next); }
+  get canGround(): boolean { const s = this.sel; return !this.doc.region && s?.type === "items" && (!!s.walls?.length || !!s.zones?.length || !!s.ops?.length); }
+  takeGround(on: boolean) { if (this.sel?.type === "items") this.select({ ...this.sel, ground: on }); }
+  /** Wählt einen Raum mit allem, was darin steht. */
+  room(id: string) {
+    const w = this.doc.walls.find((x) => x.id === id); if (!w) return; const c = contentOf(this.doc, w);
+    this.select(this.selOf([...new Set(c.items.filter((i) => !i.lock && this.free(layerOf(i))).flatMap((i) => this.mates(i.id)))], c.walls.filter((x) => !x.lock).map((x) => x.id), { ground: true }));
+  }
+  /** Liegt p im Rahmen einer Auswahl mit Räumen? Dort lässt sie sich überall anfassen. */
+  private holds(p: Pt): boolean { if (!this.mixed || this.locked) return false; const b = this.frameBox(); return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]; }
+  private frameBox(): Box { return bounds({ items: this.loose, walls: this.chosenWalls.filter((w) => !w.lock) }); }
   /** Ein Element einer Gruppe steht immer für die ganze Gruppe. */
   private mates(id: string): string[] { const g = this.doc.items.find((i) => i.id === id)?.g; return g ? this.doc.items.filter((i) => i.g === g && this.free(layerOf(i))).map((i) => i.id) : [id]; }
   /** Was von der Auswahl beweglich ist. */
   private get loose(): Item[] { return this.chosen.filter((i) => !i.lock); }
-  get locked(): boolean { const s = this.sel; if (!s) return false; if (s.type === "item" || s.type === "items") return this.chosen.length > 0 && !this.loose.length; return (s.type === "wall" || s.type === "route") && !!(this.selected() as Wall | Route | undefined)?.lock; }
+  get locked(): boolean { const s = this.sel; if (!s) return false; if (s.type === "item" || s.type === "items") return this.chosen.length + this.chosenWalls.length > 0 && !this.loose.length && this.chosenWalls.every((w) => w.lock); return (s.type === "wall" || s.type === "route") && !!(this.selected() as Wall | Route | undefined)?.lock; }
   setLock(on: boolean) {
-    const s = this.sel; if (!s) return; const ids = new Set(s.ids ?? [s.id]), put = <T extends { id: string; lock?: boolean }>(l: T[]) => l.map((o) => { if (!ids.has(o.id) || !!o.lock === on) return o; const { lock: _, ...rest } = o; return (on ? { ...rest, lock: true } : rest) as T; });
-    if (on) this.nodes = false; this.commit(s.type === "wall" ? { ...this.doc, walls: put(this.doc.walls) } : s.type === "route" ? { ...this.doc, routes: put(this.doc.routes ?? []) } : { ...this.doc, items: put(this.doc.items) });
+    const s = this.sel; if (!s) return; const ids = new Set([...(s.ids ?? [s.id]), ...(s.walls ?? [])]), put = <T extends { id: string; lock?: boolean }>(l: T[]) => l.map((o) => { if (!ids.has(o.id) || !!o.lock === on) return o; const { lock: _, ...rest } = o; return (on ? { ...rest, lock: true } : rest) as T; });
+    if (on) this.nodes = false; this.commit(s.type === "wall" ? { ...this.doc, walls: put(this.doc.walls) } : s.type === "route" ? { ...this.doc, routes: put(this.doc.routes ?? []) } : { ...this.doc, items: put(this.doc.items), ...(s.walls?.length ? { walls: put(this.doc.walls) } : {}) });
   }
 
   /* ---------- Punkte von Wänden und Wegen ---------- */
@@ -212,6 +247,7 @@ export class Editor {
   ungroup() { const ids = new Set(this.chosen.map((i) => i.id)); this.commit({ ...this.doc, items: this.doc.items.map((i) => { if (!ids.has(i.id) || !i.g) return i; const { g: _, ...rest } = i; return rest; }) }); }
   /** Dreht die Auswahl um ihre gemeinsame Mitte. */
   turn(a = Math.PI / 4) {
+    if (this.mixed && !this.locked) { const b = this.frameBox(); this.cargo = this.parcel(); this.settleCargo(this.moved({ a, c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] })); return; }
     const l = this.loose; if (!l.length) { if (this.locked) this.toast("Gesperrt. Hebe zuerst die Sperre auf."); return; }
     this.commit(l.length === 1 ? { ...this.doc, items: this.doc.items.map((i) => (i === l[0] ? { ...i, rot: i.rot + a } : i)) } : this.shaped(l, this.middle(l), a, 1));
   }
@@ -241,6 +277,7 @@ export class Editor {
   remove() {
     const s = this.sel; if (!s) return; if (this.locked) { this.toast("Gesperrt. Hebe zuerst die Sperre auf."); return; }
     if (s.type === "cross") { const o = this.selected() as Crossing | undefined; this.sel = null; if (o) this.setCrossing(o, "none"); return; }
+    if (this.mixed) { const next = erase(this.doc, this.parcel()); this.sel = null; this.commit(next); return; }
     this.sel = null; const d = this.doc;
     if (s.type === "item" || s.type === "items") { const ids = new Set(s.ids ?? [s.id]); this.commit({ ...d, items: d.items.filter((i) => !ids.has(i.id) || i.lock) }); }
     else if (s.type === "light") this.commit({ ...d, lights: d.lights?.filter((i) => i.id !== s.id) });
@@ -251,6 +288,10 @@ export class Editor {
   duplicate() {
     const i = this.selected();
     if (this.sel?.type === "light" && i) { const { item: _, ...o } = i as Light, n: Light = { ...o, id: uid(), x: o.x + 1 }; this.sel = { type: "light", id: n.id }; this.addLights([n]); return; }
+    if (this.mixed) {
+      const s = this.sel!, p = pack(this.doc, { items: this.chosen, walls: this.chosenWalls, zones: s.zones ?? [], ops: s.ops, ground: !!s.ground && this.free("ground") }), r = insert(this.doc, extract(this.doc, p), [1, 1]);
+      this.sel = this.selOf(r.items, r.walls, { ops: r.ops, ground: s.ground }); this.commit(r.doc); return;
+    }
     const l = this.chosen; if (!l.length) return;
     // Gruppen bleiben im Duplikat Gruppen, aber eigene
     const gs = new Map<string, string>(), pairs = l.map((o): [Item, Item] => { const n = { ...o, id: uid(), x: o.x + 1 }; delete n.lock; if (o.g) { if (!gs.has(o.g)) gs.set(o.g, this.inner === o.g ? o.g : uid()); n.g = gs.get(o.g); } return [o, n]; });
@@ -270,6 +311,31 @@ export class Editor {
     return true;
   }
 
+  /* ---------- Vorlagen ---------- */
+
+  /** Die Auswahl als Vorlage. Sie beginnt auf einer Rasterecke, damit Wände auch auf anderen Karten einrasten. */
+  template(name: string): Template | null {
+    if (this.sel?.type !== "items") return null;
+    const s = this.sel, p = pack(this.doc, { items: this.chosen, walls: this.chosenWalls, zones: s.zones ?? [], ops: s.ops, ground: !!s.ground }), body = extract(this.doc, p), b = bounds(body);
+    const { doc: _, ...rest } = { doc: 0, ...body }, moved = insert({ ...this.doc, items: [], walls: [], doors: [], lights: [], ground: [] }, rest, [-Math.floor(b[0] + 1e-6), -Math.floor(b[1] + 1e-6)]).doc;
+    const g = uid(), alone = !body.walls.length && !body.ground.length; // Reine Elemente kommen als Gruppe auf die Karte
+    return { id: `v-${uid()}`, name, at: Date.now(), ...(this.doc.region ? { region: true } : {}), items: alone ? moved.items.map((i) => ({ ...i, g })) : moved.items, walls: moved.walls, doors: moved.doors, lights: moved.lights ?? [], ground: moved.ground };
+  }
+  /** Die Vorlage mit ihrer Mitte an p, passend zum Raster. */
+  private put(t: Template, p: Pt) {
+    const b = bounds(t), raw: Pt = [p[0] - (b[0] + b[2]) / 2, p[1] - (b[1] + b[3]) / 2], kind = this.doc.grid.kind; let by = raw;
+    if (this.set.snap && kind === "square") by = [Math.round(raw[0]), Math.round(raw[1])];
+    else if (this.set.snap && kind !== "none") { const a: Pt = t.walls[0]?.pts[0] ?? [t.items[0].x, t.items[0].y], to: Pt = [a[0] + raw[0], a[1] + raw[1]], q = t.walls.length ? snapVertex(kind, to, true) : snapItem(kind, to, 1, 1, true); by = [q[0] - a[0], q[1] - a[1]]; }
+    return insert(this.doc, t, by);
+  }
+  private land(r: ReturnType<typeof insert>, id: string) {
+    const need = new Set<LayerId>([...(r.walls.length ? ["static" as const] : []), ...(r.ops.length ? ["ground" as const] : []), ...r.doc.items.filter((i) => r.items.includes(i.id)).map(layerOf)]);
+    for (const l of need) if (!this.usable(l)) return;
+    this.lastPlaced = null; this.fresh = true; this.sel = this.selOf(r.items, r.walls, { ops: r.ops, ground: r.ops.length > 0 }); this.commit(r.doc); this.onPlace(id);
+  }
+  /** Die Auswahl stammt von der gerade gesetzten Vorlage. */
+  private fresh = false;
+
   /* ---------- Bibliothek: Ziehen und Stempeln ---------- */
 
   private makeItem(def: string, p: Pt): Item {
@@ -279,13 +345,16 @@ export class Editor {
   private inside(p: Pt) { const { w, h } = worldSize(this.doc.grid); return p[0] >= 0 && p[1] >= 0 && p[0] <= w && p[1] <= h; }
   dragOver(def: string, clientX: number, clientY: number): boolean {
     const p = this.toWorld(clientX, clientY), over = document.elementFromPoint(clientX, clientY) === this.canvas && this.inside(p);
+    if (isTemplate(def)) { const t = templates.get(def); this.flying = over && t ? this.put(t, p) : null; this.live = this.flying?.doc ?? null; this.carried = this.flying?.ops ?? []; this.draw(); return over; }
     this.ghost = over ? this.makeItem(def, p) : null; this.draw(); return over;
   }
-  dragEnd(drop: boolean) { const g = this.ghost; this.ghost = null; if (drop && g) this.place(g); this.draw(); }
+  dragEnd(drop: boolean, def = "") {
+    const f = this.flying; if (f) { this.flying = this.live = null; this.carried = []; if (drop) this.land(f, def); this.draw(); return; }
+    const g = this.ghost; this.ghost = null; if (drop && g) this.place(g); this.draw(); }
   /** Liegt die Auswahl im unteren Teil des Ausschnitts? Dann weicht die Leiste nach oben aus. */
   get low(): boolean {
     const s = this.sel, o = this.selected(); if (!s || !o) return false;
-    const y = s.type === "item" || s.type === "items" ? this.around(this.chosen)[3] : s.type === "wall" || s.type === "route" ? boxOf((o as Wall).pts)[3] : s.type === "door" ? doorPose(o as Door, this.doc.walls)?.y ?? 0 : (o as Light).y;
+    const y = s.type === "items" ? bounds({ items: this.chosen, walls: this.chosenWalls })[3] : s.type === "item" ? this.around(this.chosen)[3] : s.type === "wall" || s.type === "route" ? boxOf((o as Wall).pts)[3] : s.type === "door" ? doorPose(o as Door, this.doc.walls)?.y ?? 0 : (o as Light).y;
     return y * this.view.z + this.view.y > this.size.h - 130;
   }
   /** Setzt ein Element in die Mitte des sichtbaren Ausschnitts. */
@@ -294,7 +363,7 @@ export class Editor {
     this.place({ ...this.makeItem(def, q), x: q[0], y: q[1] });
   }
   place(i: Item) {
-    if (!this.usable(layerOf(i))) return; this.lastPlaced = i.id; this.sel = { type: "item", id: i.id };
+    if (!this.usable(layerOf(i))) return; this.lastPlaced = i.id; this.fresh = false; this.sel = { type: "item", id: i.id };
     const k = this.set.glow && !this.doc.region ? autoGlow(prop(i.def)) : null, l = k && { ...makeLight(k, offWall(this.doc.walls, [i.x, i.y])), item: i.id };
     this.commit({ ...this.doc, items: [...this.doc.items, i], ...(l ? { lights: [...(this.doc.lights ?? []), l] } : {}) }); this.onPlace(i.def);
   }
@@ -335,7 +404,7 @@ export class Editor {
 
   private handles(): { rot: Pt; scale: Pt } | null {
     if (this.sel?.type === "items") {
-      const l = this.loose; if (!l.length) return null; const b = this.around(l), px = 1 / this.view.z, hw = (b[2] - b[0]) / 2, hh = (b[3] - b[1]) / 2;
+      if (this.locked) return null; const b = this.frameBox(), px = 1 / this.view.z, hw = (b[2] - b[0]) / 2, hh = (b[3] - b[1]) / 2;
       return { rot: [b[0] + hw, b[1] - 37 * px], scale: [b[2] + this.gap(hw), b[3] + this.gap(hh)] };
     }
     if (this.sel?.type === "wall" || this.sel?.type === "route") {
@@ -387,7 +456,7 @@ export class Editor {
     if (e.pointerType === "touch") {
       if (!this.touches.size) this.tap = { n: 0, t: performance.now(), moved: false };
       this.touches.set(e.pointerId, [x, y]); this.tap.n = Math.max(this.tap.n, this.touches.size);
-      if (this.touches.size >= 2) { this.live = null; this.g = { k: "pinch", ...this.pinch() }; this.blocked = true; this.draw(); return; }
+      if (this.touches.size >= 2) { this.live = this.cargo = null; this.carried = []; this.g = { k: "pinch", ...this.pinch() }; this.blocked = true; this.draw(); return; }
     }
     if (this.blocked) return; this.shift = e.shiftKey;
     const p = this.toWorld(e.clientX, e.clientY), t = this.set.tool;
@@ -448,13 +517,13 @@ export class Editor {
   private startSelect(p: Pt, x: number, y: number) {
     if (this.set.tool === "light") { this.startLight(p, x, y); return; }
     const h = this.handles(), reach = 22 / this.view.z, near = (q: Pt) => Math.hypot(q[0] - p[0], q[1] - p[1]) < reach;
-    const cur = this.selected();
+    const cur = this.selected(), many = this.sel?.type === "items";
     if (this.nodes && this.set.tool === "select" && this.startNode(p)) return;
-    if (h && cur && ("style" in cur || (this.sel?.type === "route"))) {
+    if (h && cur && !many && ("style" in cur || (this.sel?.type === "route"))) {
       const o = cur as Wall | Route, b = boxOf(o.pts); if (near(h.rot) || near(h.scale)) { this.g = { k: near(h.rot) ? "turnway" : "sizeway", o, box: b, start: p }; return; }
     } else if (h && cur) {
-      const list = this.sel?.type === "items" ? this.loose : null, i = cur as Item, c: Pt = list ? this.middle(list) : [i.x, i.y], mid = Math.hypot(p[0] - c[0], p[1] - c[1]); if (Math.min(Math.hypot(h.rot[0] - p[0], h.rot[1] - p[1]), Math.hypot(h.scale[0] - p[0], h.scale[1] - p[1])) < mid) {
-      if (list && (near(h.rot) || near(h.scale))) { this.g = { k: near(h.rot) ? "spin" : "grow", list, c, start: p }; return; }
+      const list = many ? this.loose : null, i = cur as Item, fb = many ? this.frameBox() : null, c: Pt = fb ? [(fb[0] + fb[2]) / 2, (fb[1] + fb[3]) / 2] : [i.x, i.y], mid = Math.hypot(p[0] - c[0], p[1] - c[1]); if (Math.min(Math.hypot(h.rot[0] - p[0], h.rot[1] - p[1]), Math.hypot(h.scale[0] - p[0], h.scale[1] - p[1])) < mid) {
+      if (list && (near(h.rot) || near(h.scale))) { this.cargo = this.mixed ? this.parcel() : null; this.g = { k: near(h.rot) ? "spin" : "grow", list, c, start: p }; return; }
       if (near(h.rot)) { this.g = { k: "rotate", orig: i }; return; }
       if (near(h.scale)) { this.g = { k: "scale", orig: i, d0: mid }; return; }
       }
@@ -467,12 +536,22 @@ export class Editor {
       this.sel = { type: "item", id: this.lastPlaced! }; this.g = { k: "move", start: p, orig: this.selected() as Movable, moved: false };
       this.set.stamp = null; this.lastPlaced = null; this.onGrab(); return;
     }
+    if (this.set.tool === "library" && this.fresh && many && this.sel!.ids!.length + this.sel!.walls!.length && this.inFrame(p)) {
+      this.fresh = false; this.set.stamp = null; this.grip(p); this.onGrab(); return;
+    }
     const s = stamping ? null : this.pick(p);
     if (this.set.tool === "select" && (this.set.multi || this.shift)) {
       // Nur wer in die Auswahl greift, bewegt sie. Überall sonst entsteht ein neuer Rahmen, auch auf einem Element.
-      if (s?.type === "item" && this.loose.some((i) => i.id === s.id)) this.g = { k: "move", start: p, orig: this.loose[0], moved: false, tapped: this.mates(s.id) };
+      if (s?.type === "wall" && this.chosenWalls.some((w) => w.id === s.id && !w.lock)) this.grip(p, [s.id]);
+      else if (this.mixed && s?.type === "item" && this.loose.some((i) => i.id === s.id)) this.grip(p, this.mates(s.id));
+      else if (this.mixed && (!s || s.type === "door") && this.holds(p)) { this.grip(p); (this.g as { bare?: boolean }).bare = true; }
+      else if (s?.type === "item" && this.loose.some((i) => i.id === s.id)) this.g = { k: "move", start: p, orig: this.loose[0], moved: false, tapped: this.mates(s.id) };
       else this.g = { k: "band", a: p, b: p, moved: false, path: this.set.multi === "lasso" ? [p] : null, hit: s };
       return;
+    }
+    if (this.mixed && !stamping) {
+      const part = s?.type === "item" ? this.loose.some((i) => i.id === s.id) : s?.type === "wall" ? this.chosenWalls.some((w) => w.id === s.id && !w.lock) : false;
+      if (part || (!s && this.holds(p))) { this.grip(p); if (!part) (this.g as { bare?: boolean }).bare = true; return; }
     }
     if (!s) { this.g = { k: "pan", x, y, moved: false, tap: true }; return; }
     if (s.type === "cross") { this.sel = s; this.g = { k: "none" }; this.onUI(); this.draw(); return; }
@@ -486,6 +565,10 @@ export class Editor {
     else this.g = { k: "move", start: p, orig: this.sel?.type === "items" ? this.loose[0] : (this.selected() as Movable), moved: false };
     this.onUI();
   }
+
+  private inFrame(p: Pt) { const b = this.frameBox(); return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]; }
+  /** Fasst die ganze Mehrfachauswahl an. */
+  private grip(p: Pt, tapped?: string[]) { this.cargo = this.mixed ? this.parcel() : null; this.g = { k: "move", start: p, orig: this.loose[0] ?? this.chosenWalls.find((w) => !w.lock)!, moved: false, tapped }; }
 
   private startLight(p: Pt, x: number, y: number) {
     const tol = 22 / this.view.z, l = this.sel?.type === "light" ? (this.selected() as Light) : null, near = (a: number, b: number) => Math.hypot(a - p[0], b - p[1]);
@@ -567,12 +650,12 @@ export class Editor {
       }
       case "spin": {
         let a = Math.atan2(p[1] - g.c[1], p[0] - g.c[0]) - Math.atan2(g.start[1] - g.c[1], g.start[0] - g.c[0]); if (this.set.snap) { const st = Math.PI / 12; a = Math.round(a / st) * st; }
-        this.live = settle(this.doc, this.shaped(g.list, g.c, a, 1)); break;
+        this.live = this.cargo ? this.moved({ a, c: g.c }) : settle(this.doc, this.shaped(g.list, g.c, a, 1)); break;
       }
       case "grow": {
         let f = Math.hypot(p[0] - g.c[0], p[1] - g.c[1]) / (Math.hypot(g.start[0] - g.c[0], g.start[1] - g.c[1]) || 1); if (this.set.snap) f = Math.round(f * 8) / 8;
         // Das kleinste und das größte Element setzen die Grenzen für alle, sonst verschieben sich die Verhältnisse
-        const s = g.list.map((i) => i.s); f = Math.max(0.25 / Math.min(...s), Math.min(6 / Math.max(...s), f)); this.live = settle(this.doc, this.shaped(g.list, g.c, 0, f)); break;
+        const s = g.list.length ? g.list.map((i) => i.s) : [1]; f = Math.max(0.25 / Math.min(...s), Math.min(6 / Math.max(...s), f)); this.live = this.cargo ? this.moved({ f, c: g.c }) : settle(this.doc, this.shaped(g.list, g.c, 0, f)); break;
       }
       case "scale": {
         let s = (g.orig.s * Math.hypot(p[0] - g.orig.x, p[1] - g.orig.y)) / (g.d0 || 1);
@@ -586,7 +669,11 @@ export class Editor {
   private swap(i: Item): MapDoc { return { ...this.doc, items: this.doc.items.map((x) => (x.id === i.id ? i : x)) }; }
   private moveSel(o: Item | Wall | Door | Light | Route, p: Pt, start: Pt) {
     const dx = p[0] - start[0], dy = p[1] - start[1], d = this.doc;
-    if ("dim" in o) { const [x, y] = this.lightSpot([o.x + dx, o.y + dy]); this.live = this.withLight({ ...o, x, y }); }
+    if (this.cargo && this.sel?.type === "items") {
+      // Eine Wandecke rastet ein, alles andere behält seinen Abstand
+      const w = d.walls.find((q) => this.cargo!.walls.has(q.id)), a: Pt = w ? w.pts[0] : [(o as Item).x, (o as Item).y], to: Pt = [a[0] + dx, a[1] + dy], z = w ? null : itemSize(o as Item), q = z ? snapItem(d.grid.kind, to, z.w * (o as Item).s, z.h * (o as Item).s, this.set.snap) : snapVertex(d.grid.kind, to, this.set.snap);
+      this.live = this.moved({ d: [q[0] - a[0], q[1] - a[1]] });
+    } else if ("dim" in o) { const [x, y] = this.lightSpot([o.x + dx, o.y + dy]); this.live = this.withLight({ ...o, x, y }); }
     else if ("def" in o && this.sel?.type === "items") {
       // Das erste Element rastet ein, alle anderen behalten ihren Abstand
       const q = itemSize(o), [x, y] = snapItem(d.grid.kind, [o.x + dx, o.y + dy], q.w * o.s, q.h * o.s, this.set.snap && !isText(o)), ids = new Set(this.loose.map((i) => i.id)), mx = x - o.x, my = y - o.y;
@@ -633,6 +720,8 @@ export class Editor {
     }
     const g = this.g, live = this.live; this.g = { k: "none" }; this.live = null;
     const p = this.toWorld(e.clientX, e.clientY);
+    if (live && this.cargo) { this.settleCargo(live); this.draw(); return; }
+    this.cargo = null; this.carried = [];
     if (g.k === "pan" && g.tap && !g.moved) this.tapAt(p);
     else if (g.k === "op") {
       const op = g.op;
@@ -641,10 +730,17 @@ export class Editor {
       const pb = op.k === "poly" ? boxOf(op.pts) : null, area = pb ? (pb[2] - pb[0]) * (pb[3] - pb[1]) : 1;
       if (area > 0.01 && !(op.k === "cells" && !op.cells.length)) this.commit({ ...this.doc, ground: [...this.doc.ground, op] });
     } else if (g.k === "band") {
-      const add = this.shift || this.set.multi ? this.chosen.map((i) => i.id) : [];
-      if (!g.moved) this.select(g.hit?.type === "item" ? this.selOf([...new Set([...add, ...this.mates(g.hit.id)])]) : g.hit);
-      else { const b: Box = [Math.min(g.a[0], g.b[0]), Math.min(g.a[1], g.b[1]), Math.max(g.a[0], g.b[0]), Math.max(g.a[1], g.b[1])]; const ids = new Set(this.shift ? add : []); for (const i of this.doc.items) if (!i.lock && this.free(layerOf(i)) && (g.path ? within([i.x, i.y], g.path) : i.x >= b[0] && i.x <= b[2] && i.y >= b[1] && i.y <= b[3])) this.mates(i.id).forEach((q) => ids.add(q)); this.select(this.selOf([...ids])); }
-    } else if (g.k === "move" && !g.moved && g.tapped) this.select(this.selOf(this.chosen.map((i) => i.id).filter((id) => !g.tapped!.includes(id))));
+      const add = this.shift || this.set.multi ? this.chosen.map((i) => i.id) : [], old = this.sel?.type === "items" ? this.sel : null, more = { zones: old?.zones, ops: old?.ops, ground: old?.ground };
+      if (!g.moved) {
+        const w = g.hit?.type === "wall" ? this.doc.walls.find((x) => x.id === g.hit!.id) : null;
+        // Der erste Tipp auf eine Wand wählt sie allein, jeder weitere nimmt sie zur Auswahl dazu. Der Boden wird dafür neu bestimmt.
+        if (w && !w.lock && this.sel && ["item", "items", "wall"].includes(this.sel.type) && this.sel.id !== w.id) this.select(this.selOf(add, [...new Set([...(this.sel.type === "wall" ? [this.sel.id] : old?.walls ?? []), w.id])], { zones: old?.zones, ground: true }));
+        else if (g.hit?.type === "item" && this.sel?.type === "wall") this.select(this.selOf(this.mates(g.hit.id), [this.sel.id], { ground: true }));
+        else this.select(g.hit?.type === "item" ? this.selOf([...new Set([...add, ...this.mates(g.hit.id)])], old?.walls, more) : g.hit);
+      }
+      else { const b: Box = [Math.min(g.a[0], g.b[0]), Math.min(g.a[1], g.b[1]), Math.max(g.a[0], g.b[0]), Math.max(g.a[1], g.b[1])]; const area: Pt[] = g.path ?? [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]], keep = this.shift ? old : null, walls = new Set(keep?.walls ?? []); if (!this.doc.region && this.free("static")) for (const w of this.doc.walls) if (!w.lock && w.pts.every((q) => within(q, area))) walls.add(w.id); const ids = new Set(this.shift ? add : []); for (const i of this.doc.items) if (!i.lock && this.free(layerOf(i)) && (g.path ? within([i.x, i.y], g.path) : i.x >= b[0] && i.x <= b[2] && i.y >= b[1] && i.y <= b[3])) this.mates(i.id).forEach((q) => ids.add(q)); this.select(this.selOf([...ids], [...walls], { zones: [...(keep?.zones ?? []), area], ground: walls.size > 0 || !!keep?.ground })); }
+    } else if (g.k === "move" && !g.moved && g.bare) this.select(null);
+    else if (g.k === "move" && !g.moved && g.tapped) { const s = this.sel!, left = (l: string[] = []) => l.filter((id) => !g.tapped!.includes(id)), walls = left(s.walls); this.select(this.selOf(left(this.chosen.map((i) => i.id)), walls, { zones: s.zones, ops: s.ops, ground: s.ground && (walls.length > 0 || !s.walls?.length) })); }
     else if (g.k === "move" && !g.moved && this.set.tool === "select" && this.sel?.type === "items" && this.knocked(e, p)) { /* Gruppe geöffnet */ }
     else if (g.k === "node") { if (live) this.commit(live); else if (g.fresh) this.commit(g.base); }
     else if (g.k === "move" && !g.moved && this.set.tool === "select" && (this.sel?.type === "wall" || this.sel?.type === "route") && !this.nodes && this.again(e, this.sel.id)) this.editNodes(true);
@@ -663,7 +759,7 @@ export class Editor {
     const last = this.knock, now = performance.now(), yes = !!last && last.g === g && now - last.t < 450 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24; this.knock = yes ? null : { t: now, x: e.clientX, y: e.clientY, g }; return yes;
   }
   private cancel = (e: PointerEvent) => {
-    this.touches.delete(e.pointerId); this.g = { k: "none" }; this.live = null; if (!this.touches.size) this.blocked = false; this.draw();
+    this.touches.delete(e.pointerId); this.g = { k: "none" }; this.live = this.cargo = null; this.carried = []; if (!this.touches.size) this.blocked = false; this.draw();
   };
 
   /** Doppeltipp mit einem Boden füllt den ganzen Raum. Der erste Tipp hat schon gemalt und wird dafür zurückgenommen. */
@@ -705,7 +801,8 @@ export class Editor {
       if (!this.inside(p)) { this.select(null); return; }
       const l = makeLight(this.set.light, this.lightSpot(p)); this.sel = { type: "light", id: l.id }; this.addLights([l]); return;
     }
-    if (this.set.tool === "library" && this.set.stamp && this.inside(p)) this.place(this.makeItem(this.set.stamp, p));
+    if (this.set.tool === "library" && isTemplate(this.set.stamp) && this.inside(p)) { const t = templates.get(this.set.stamp); if (t) this.land(this.put(t, p), t.id); }
+    else if (this.set.tool === "library" && this.set.stamp && this.inside(p)) this.place(this.makeItem(this.set.stamp, p));
     else if (this.set.tool === "door") {
       if (!this.usable("static")) return;
       const n = nearestOnWalls(this.doc.walls, p);
@@ -766,7 +863,10 @@ export class Editor {
 
   private invalidate(from: MapDoc, to: MapDoc) {
     const a = from.ground, b = to.ground, boxes: Box[] = [];
-    if (a !== b) { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; boxes.push(...[...a.slice(n), ...b.slice(n)].map((o) => cachedOp(o, from).box)); }
+    if (a !== b) {
+      // Verschobene Räume wechseln in der Reihenfolge nach oben. Neu zu zeichnen ist nur, was dazukam oder wegfiel.
+      const x = new Set(a), y = new Set(b); boxes.push(...[...a.filter((o) => !y.has(o)), ...b.filter((o) => !x.has(o))].map((o) => cachedOp(o, from).box));
+    }
     if (from.region) {
       // Bäume und Berge machen Platz für Orte, Schrift und Wege, also ändert sich auch der Untergrund
       const diff = <T>(x: T[], y: T[]) => { const p = new Set(x), q = new Set(y); return [...x.filter((o) => !q.has(o)), ...y.filter((o) => !p.has(o))]; };
@@ -826,7 +926,7 @@ export class Editor {
     c.setTransform(k, 0, 0, k, v.x * this.dpr, v.y * this.dpr);
     const view: Box = [-v.x / v.z, -v.y / v.z, (this.size.w - v.x) / v.z, (this.size.h - v.y) / v.z];
     c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
-    if (d.layers.ground.visible) { this.drawGround(c, view); if (this.g.k === "op") previewOp(c, this.g.op, d, k); }
+    if (d.layers.ground.visible) { this.drawGround(c, view); if (this.g.k === "op") previewOp(c, this.g.op, d, k); for (const o of this.carried) previewOp(c, o, d, k); }
     else { c.fillStyle = "#dcd8cc"; c.fillRect(0, 0, w, h); }
     let shown = d;
     if (this.g.k === "wall") {
@@ -864,9 +964,10 @@ export class Editor {
     };
     if (this.inner) dashed(this.around(d.items.filter((i) => i.g === this.inner)));
     if (s.type === "items") {
-      const l = d.items.filter((i) => s.ids!.includes(i.id)); if (!l.length) return;
+      const l = d.items.filter((i) => s.ids!.includes(i.id)), ws = d.walls.filter((w) => s.walls?.includes(w.id)); if (!l.length && !ws.length) return;
+      for (const w of ws) { c.beginPath(); w.pts.forEach((v, n) => (n ? c.lineTo(...v) : c.moveTo(...v))); if (w.closed) c.closePath(); c.lineJoin = "round"; frame(); }
       for (const i of l) { const z = itemSize(i); c.save(); c.translate(i.x, i.y); c.rotate(i.rot); c.beginPath(); c.rect((-z.w / 2) * i.s, (-z.h / 2) * i.s, z.w * i.s, z.h * i.s); frame(); c.restore(); }
-      const free = l.filter((i) => !i.lock); if (!free.length) return; const b = this.around(free); dashed(b); if (this.g.k === "spin" || this.g.k === "grow") return;
+      const free = { items: l.filter((i) => !i.lock), walls: ws.filter((w) => !w.lock) }; if (!free.items.length && !free.walls.length) return; const b = bounds(free); dashed(b); if (this.g.k === "spin" || this.g.k === "grow") return;
       const hw = (b[2] - b[0]) / 2, hh = (b[3] - b[1]) / 2, x = b[0] + hw, y = b[1] - 37 * px; c.beginPath(); c.moveTo(x, b[1] - 7 * px); c.lineTo(x, y); frame(); knob(x, y, true); knob(b[2] + this.gap(hw), b[3] + this.gap(hh), false);
     } else if (s.type === "item") {
       const i = d.items.find((x) => x.id === s.id), q = i && prop(i.def); if (!i || !q) return;

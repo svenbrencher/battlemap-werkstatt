@@ -20,7 +20,8 @@ export const contains = (poly: Pt[], [x, y]: Pt) => {
   return inside;
 };
 
-export function roomAt(walls: Wall[], p: Pt): Room | null {
+/** Alle Flächen, die die Wände einschließen. Innenflächen haben positives Vorzeichen, Außenränder negatives. */
+export function faces(walls: Wall[]): { pts: Pt[]; a: number; comp: number }[] {
   const segs = walls.flatMap(segments).filter(([a, b]) => dist(a, b) > JOIN);
   // Offene Enden, die knapp vor einer Wand aufhören, bis zur Wand verlängern
   const bridges: [Pt, Pt][] = [];
@@ -55,13 +56,17 @@ export function roomAt(walls: Wall[], p: Pt): Room | null {
   verts.forEach((_, v) => { if (comp[v] !== undefined) return; const st = [v]; comp[v] = n; while (st.length) for (const u of next[st.pop()!] ?? []) if (comp[u] === undefined) { comp[u] = n; st.push(u); } n++; });
   const ring = next.map((s, v) => [...s].sort((a, b) => Math.atan2(verts[a][1] - verts[v][1], verts[a][0] - verts[v][0]) - Math.atan2(verts[b][1] - verts[v][1], verts[b][0] - verts[v][0])));
   // An jeder Ecke immer die nächste Kante nehmen: So umläuft man genau eine Fläche. Innenflächen haben positives Vorzeichen, Außenränder negatives.
-  const seen = new Set<string>(), faces: { pts: Pt[]; a: number; comp: number }[] = [];
+  const seen = new Set<string>(), found: { pts: Pt[]; a: number; comp: number }[] = [];
   ring.forEach((r, s) => r.forEach((e) => {
     if (seen.has(`${s},${e}`)) return; const pts: Pt[] = []; let a = s, b = e;
     while (!seen.has(`${a},${b}`)) { seen.add(`${a},${b}`); pts.push(verts[a]); const q = ring[b], c = q[(q.indexOf(a) - 1 + q.length) % q.length]; a = b; b = c; }
-    faces.push({ pts, a: area(pts), comp: comp[s] });
+    found.push({ pts, a: area(pts), comp: comp[s] });
   }));
-  const room = faces.filter((f) => f.a > 0.05 && contains(f.pts, p)).sort((a, b) => a.a - b.a)[0]; if (!room) return null;
-  const inner = faces.filter((f) => f.a < -0.05 && f.comp !== room.comp && contains(room.pts, f.pts[0]));
+  return found;
+}
+
+export function roomAt(walls: Wall[], p: Pt): Room | null {
+  const all = faces(walls), room = all.filter((f) => f.a > 0.05 && contains(f.pts, p)).sort((a, b) => a.a - b.a)[0]; if (!room) return null;
+  const inner = all.filter((f) => f.a < -0.05 && f.comp !== room.comp && contains(room.pts, f.pts[0]));
   return { outer: room.pts, holes: inner.filter((f) => !inner.some((g) => g !== f && contains(g.pts, f.pts[0]))).map((f) => f.pts) };
 }

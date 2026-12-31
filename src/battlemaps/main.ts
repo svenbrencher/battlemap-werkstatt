@@ -7,6 +7,7 @@ import { savedOf, startScreen } from "./start";
 import { startSync, syncNow } from "../shared/sync";
 import { SYNCS } from "../tools";
 import { setPainter } from "./sync";
+import { loadTemplates } from "./templates";
 import type { MapDoc } from "./types";
 import { workspace } from "./workspace";
 
@@ -22,4 +23,4 @@ addEventListener("language", async () => { if (!work) { home(); return; } const 
 // Eigene Elemente zuerst, damit gespeicherte Karten vollständig erscheinen. Ohne Speicher geht es trotzdem weiter.
 // Kartenschrift ebenso, denn Zeichenflächen laden Schriften nicht selbst nach.
 const fonts = ["500 20px 'Grenze Gotisch Variable'", "700 20px 'Alegreya Sans'"].map((f) => document.fonts.load(f));
-void Promise.allSettled([loadAssets().then(loadLooks, loadLooks), ...fonts]).then(home);
+void Promise.allSettled([loadAssets().then(loadLooks, loadLooks), loadTemplates(), ...fonts]).then(home);

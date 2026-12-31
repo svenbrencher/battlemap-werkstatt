@@ -4,6 +4,7 @@ import { parseAssets } from "../src/battlemaps/assets";
 import { parseLook } from "../src/battlemaps/looks";
 import { parseMap } from "../src/battlemaps/store";
 import type { MapDoc } from "../src/battlemaps/types";
+import { parseTemplate } from "../src/battlemaps/templates";
 import { readBackup } from "../src/shared/backup";
 import { isDue } from "../src/shared/keep";
 
@@ -24,6 +25,7 @@ describe("Alte Dateien bleiben lesbar", () => {
     expect(parseAssets(t.assets)).toEqual(t.assets); expect(t.looks.map(parseLook)).toEqual(t.looks);
   });
   it("Karte v1 mit eigenen Elementen", () => { const m = JSON.parse(text("v1.DNDWmap")); kept(m); expect(parseAssets(m.assets)).toEqual(m.assets); expect(m.items.length).toBeGreaterThan(80); });
+  it("Objektvorlage v1", () => { const t = JSON.parse(text("v1-vorlage.json")); expect(parseTemplate(t)).toEqual(t); });
   it("meldet Dateien aus einer neueren Fassung verständlich", () => {
     expect(() => parseMap(JSON.stringify({ ...JSON.parse(text("v1.DNDWmap")), version: 2 }))).toThrow("neueren Fassung"); expect(() => readBackup(text("v1.DNDWmap"))).toThrow("einzelne Karte");
   });

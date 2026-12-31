@@ -54,7 +54,7 @@ Alle Werkzeuge teilen sich den Speicher des Browsers. Schlüssel in `localStorag
 | Gerade gesetztes Element noch einmal antippen | wählt es aus, statt ein zweites zu setzen |
 | Zwei Finger | verschieben und zoomen |
 | Kurz mit zwei / drei Fingern tippen | rückgängig / wiederholen |
-| *Bearbeiten → Rahmen* oder *Lasso*, dann ziehen | wählt mehrere Elemente, um sie gemeinsam zu bewegen. Die Karte bleibt dabei stehen, am Mac geht es auch mit gedrückter Umschalttaste |
+| *Bearbeiten → Rahmen* oder *Lasso*, dann ziehen | wählt mehrere Elemente und Räume, um sie gemeinsam zu bewegen. Die Karte bleibt dabei stehen, am Mac geht es auch mit gedrückter Umschalttaste |
 | Doppeltipp auf eine Wand oder einen Weg | zeigt die Punkte: ziehen verschiebt sie, am kleinen Plus entsteht ein neuer |
 | Doppeltipp mit *Räume → Boden* in einen Raum | der ganze Raum bekommt diesen Boden |
 | Apple Pencil bei Boden und Wänden | der Stift zeichnet, ein Finger verschiebt |
@@ -64,6 +64,8 @@ Alle Werkzeuge teilen sich den Speicher des Browsers. Schlüssel in `localStorag
 | Bild auf, Bild ab, Pos1, Ende | eine Stufe nach vorn oder hinten, ganz nach vorn oder hinten |
 
 Eine Stufe in der Reihenfolge springt über das nächste Element, das die Auswahl berührt. Ein Doppeltipp auf ein Element einer Gruppe öffnet sie: Dann bearbeitest Du es einzeln, ein Tipp daneben oder Esc schließt sie wieder. An den Griffen einer Gruppe drehst und skalierst Du alle Teile gemeinsam.
+
+Räume samt Inhalt: eine Wand antippen und in der Leiste *Raum mit Inhalt auswählen*. Boden, Türen und Lichter kommen mit, *Boden mitnehmen* schaltet den Boden ab. *Als Vorlage sichern* legt eine Mehrfachauswahl unter *Elemente → Meine Vorlagen* ab. Dort lässt sie sich wie ein Element auf jede Karte setzen. Vorlagen von Regionalkarten erscheinen nur auf Regionalkarten.
 
 Das Schloss in der Leiste sperrt ein Element, eine Wand oder einen Weg. Gesperrtes lässt sich auswählen, aber nicht bewegen, ändern oder löschen, und Rahmen und Lasso übergehen es.
 
@@ -169,6 +171,8 @@ npm run build
 | `src/battlemaps/ways.ts` | Kreuzungen, Brücken und Furten |
 | `src/battlemaps/travel.ts` | Reisearten und Reisezeiten |
 | `src/battlemaps/rooms.ts` | findet den Raum um einen Punkt |
+| `src/battlemaps/parcel.ts` | Räume, Elemente und Boden als Paket: verschieben, drehen, verdoppeln, einsetzen |
+| `src/battlemaps/templates.ts` | Objektvorlagen prüfen, speichern, zeichnen |
 | `src/shared/themes.ts` | Farben der App |
 | `src/battlemaps/resize.ts`, `src/battlemaps/sizeui.ts` | Kartengröße ändern |
 | `src/battlemaps/sun.ts` | Tageszeit: Farbfilter und Schattenwurf |
