@@ -25,6 +25,8 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 
 Eine Stufe in der Reihenfolge springt über das nächste Element, das die Auswahl berührt. Ein Doppeltipp auf ein Element einer Gruppe öffnet sie: Dann bearbeitest Du es einzeln, ein Tipp daneben oder Esc schließt sie wieder. An den Griffen einer Gruppe drehst und skalierst Du alle Teile gemeinsam.
 
+Unter *Ansicht* änderst Du die Kartengröße: An jeder Seite lassen sich Felder ansetzen oder wegnehmen. Dort und auf der Startseite wählst Du auch das Aussehen der App (Zwerge, Elfen, Halblinge, Tieflinge, Drow, Gnome oder automatisch nach Gerät).
+
 Im Werkzeug *Licht* stellt ein Regler die Tageszeit ein. Sie bestimmt Helligkeit, Sättigung, Einfärbung sowie Länge und Richtung der Schatten; jeden Wert kannst Du von Hand ändern. Beim Export wählst Du, ob die Dunkelheit ins Bild kommt oder Foundry die Szene abdunkelt.
 
 Lampen und Feuer bringen beim Setzen ihr Licht mit; es wandert mit dem Element und verschwindet mit ihm.
@@ -119,6 +121,8 @@ npm run build
 | `src/ways.ts` | Kreuzungen, Brücken und Furten |
 | `src/travel.ts` | Reisearten und Reisezeiten |
 | `src/rooms.ts` | findet den Raum um einen Punkt |
+| `src/themes.ts` | Farben der App |
+| `src/resize.ts`, `src/sizeui.ts` | Kartengröße ändern |
 | `src/sun.ts` | Tageszeit: Farbfilter und Schattenwurf |
 | `src/lights.ts` | Lichtarten, Vorschau der Beleuchtung |
 | `src/foundry.ts`, `src/exporting.ts` | Szenendaten und Foundry-Paket |

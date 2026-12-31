@@ -21,6 +21,8 @@ import { saveMap } from "./store";
 import { setLive, syncSoon } from "./sync";
 import { allFloors, isOwnFloor, pattern, REGION_TERRAINS, terrain, texture } from "./textures";
 import { layersOf, layerState, softOf, type CrossKind, type Door, type DoorKind, type Item, type Light, type LightKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
+import { openSize, sizeText } from "./sizeui";
+import { openThemes, themeName } from "./themes";
 import { h, icon, segmented, toast } from "./ui";
 
 const TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Boden"], ["wall", "Wand & Tür"], ["library", "Elemente"], ["light", "Licht"], ["layers", "Ansicht"]];
@@ -198,7 +200,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         h("label", { class: "check" }, h("input", { type: "checkbox", checked: set.lightView, onchange: (e: Event) => { set.lightView = (e.target as HTMLInputElement).checked; ed.draw(); } }), h("span", null, "Vorschau zeigen")),
         h("button", { type: "button", onclick: () => { const l = missingLights(ed.doc); if (!l.length) { toast("Alle Feuer, Kerzen und Kristalle leuchten schon, oder die Karte hat keine."); return; } ed.addLights(l); toast(l.length === 1 ? "1 Licht ergänzt." : `${l.length} Lichter ergänzt.`); } }, "Feuer und Kerzen beleuchten")));
       kids.push(tiles(...LIGHTS.map((l) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.light === l.id), onclick: () => { set.light = l.id; ed.select(null); repaint(); } }, h("span", { class: "glow", style: `--c:${l.color}` }), l.name))),
-        glowBox(), h("p", { class: "hint" }, "Tippe auf die Karte, um das Licht zu setzen. Am gelben Griff änderst Du die Reichweite."));
+        glowBox(), h("p", { class: "hint" }, "Tippe auf die Karte, um das Licht zu setzen. Am blauen Griff änderst Du die Reichweite."));
     }
     if (set.tool === "route") {
       if (set.route === "river") kids.push(h("div", { class: "opts" }, segmented("Stärke", RIVERS, String(set.river), (v) => { set.river = Number(v); repaint(); })));
@@ -238,6 +240,8 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       kids.push(h("div", { class: "field" }, h("span", null, "Stil, für alle Karten"), h("button", { type: "button", onclick: () => openLooks({ doc: ed.doc }) }, active()?.name ?? "Standard")));
       kids.push(h("div", { class: "field" }, h("span", null, "Farbstimmung dieser Karte"), h("div", { class: "styles", role: "group", "aria-label": "Farbstimmung" }, STYLES.map((x) => h("button", { type: "button", "aria-pressed": String((ed.doc.style ?? "paint") === x.id), onclick: () => ed.patch({ style: x.id }) }, x.name)))));
       if (ed.doc.grid.kind !== "none") kids.push(h("label", { class: "check" }, h("input", { type: "checkbox", checked: ed.doc.grid.show, onchange: (e: Event) => ed.patch({ grid: { ...ed.doc.grid, show: (e.target as HTMLInputElement).checked } }) }), h("span", null, "Raster anzeigen")));
+      kids.push(h("div", { class: "field" }, h("span", null, "Kartengröße"), h("button", { type: "button", onclick: () => openSize(ed.doc, (d) => ed.setSize(d)) }, sizeText(ed.doc))));
+      kids.push(h("div", { class: "field" }, h("span", null, "Aussehen der App"), h("button", { type: "button", onclick: () => openThemes(panelView) }, themeName())));
     }
     panel.replaceChildren(...(kids.filter(Boolean) as Node[]));
   }

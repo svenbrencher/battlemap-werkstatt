@@ -89,14 +89,16 @@ export function drawLighting(c: CanvasRenderingContext2D, d: MapDoc, lum = 1) {
   c.restore();
 }
 
+/** Auswahl auf der Karte: in jedem Theme gleich, damit sie auf jedem Boden zu sehen ist. */
+export const PICK = "#8ad0ff", PICK_EDGE = "#14181e";
 /** Symbole gleichbleibender Größe, unabhängig vom Zoom. */
 export function drawLightIcons(c: CanvasRenderingContext2D, d: MapDoc, px: number, sel: string | null) {
   for (const l of d.lights ?? []) {
     if (l.id === sel) {
-      c.strokeStyle = "rgba(12,30,36,.7)"; c.lineWidth = 4 * px; for (const [r, dash] of [[l.dim, [8 * px, 6 * px]], [l.bright, []]] as [number, number[]][]) { c.setLineDash([]); c.strokeStyle = "rgba(12,30,36,.6)"; c.lineWidth = 4 * px; c.beginPath(); c.arc(l.x, l.y, r, 0, 7); c.stroke(); c.setLineDash(dash); c.strokeStyle = "#ffd15c"; c.lineWidth = 2 * px; c.stroke(); } c.setLineDash([]);
-      c.beginPath(); c.rect(l.x + l.dim - 8 * px, l.y - 8 * px, 16 * px, 16 * px); c.fillStyle = "#ffd15c"; c.fill(); c.strokeStyle = "#12292f"; c.lineWidth = 2 * px; c.stroke();
+      c.strokeStyle = "rgba(16,20,26,.7)"; c.lineWidth = 4 * px; for (const [r, dash] of [[l.dim, [8 * px, 6 * px]], [l.bright, []]] as [number, number[]][]) { c.setLineDash([]); c.strokeStyle = "rgba(16,20,26,.6)"; c.lineWidth = 4 * px; c.beginPath(); c.arc(l.x, l.y, r, 0, 7); c.stroke(); c.setLineDash(dash); c.strokeStyle = PICK; c.lineWidth = 2 * px; c.stroke(); } c.setLineDash([]);
+      c.beginPath(); c.rect(l.x + l.dim - 8 * px, l.y - 8 * px, 16 * px, 16 * px); c.fillStyle = PICK; c.fill(); c.strokeStyle = PICK_EDGE; c.lineWidth = 2 * px; c.stroke();
     }
-    c.beginPath(); c.arc(l.x, l.y, 12 * px, 0, 7); c.fillStyle = "#12292f"; c.fill(); c.strokeStyle = l.id === sel ? "#ffd15c" : "#fff"; c.lineWidth = 2 * px; c.stroke();
+    c.beginPath(); c.arc(l.x, l.y, 12 * px, 0, 7); c.fillStyle = PICK_EDGE; c.fill(); c.strokeStyle = l.id === sel ? PICK : "#fff"; c.lineWidth = 2 * px; c.stroke();
     c.save(); c.translate(l.x, l.y); c.scale(px, px); c.beginPath(); c.moveTo(0, -8); c.bezierCurveTo(7, -1, 5, 7, 0, 7); c.bezierCurveTo(-5, 7, -7, 0, -3, -3); c.bezierCurveTo(-2, 0, 0, -3, 0, -8); c.fillStyle = l.color; c.fill(); c.restore();
   }
 }

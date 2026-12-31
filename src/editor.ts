@@ -1,6 +1,6 @@
 import { filterOf } from "./sun";
 import { cellAt, snapItem, snapVertex, worldSize } from "./grid";
-import { autoGlow, drawLighting, drawLightIcons, makeLight, offWall } from "./lights";
+import { autoGlow, drawLighting, drawLightIcons, makeLight, offWall, PICK, PICK_EDGE } from "./lights";
 import { prop } from "./props";
 import { cachedOp, drawItem, drawScene, hits, previewOp, renderGround, wallBox, type Box } from "./render";
 import { layerOf, layersOf, layerState, softOf, uid, type CrossKind, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type Light, type LightKind, type MapDoc, type Paint, type Pt, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
@@ -110,6 +110,7 @@ export class Editor {
       const v = e as Event & { scale: number; clientX: number; clientY: number }, r = canvas.getBoundingClientRect();
       this.zoomAt(v.clientX - r.left, v.clientY - r.top, v.scale / gz); gz = v.scale;
     }, np);
+    addEventListener("theme", () => { this.table = null; this.draw(); }, o);
     addEventListener("keydown", this.key, o);
     addEventListener("keyup", (e) => { if (e.code === "Space") this.space = false; }, o);
     const ro = new ResizeObserver(() => this.resize()); ro.observe(canvas); this.stop.signal.addEventListener("abort", () => ro.disconnect());
@@ -126,23 +127,26 @@ export class Editor {
   /** Bilder oder Böden haben sich geändert, etwa durch den Geräte-Sync. */
   refresh() { this.chunks.clear(); this.draw(); }
   private apply(next: MapDoc) {
-    if ((next.soft ?? -1) !== (this.doc.soft ?? -1)) this.chunks.clear();
+    const size = next.grid.cols !== this.doc.grid.cols || next.grid.rows !== this.doc.grid.rows; if (size) this.track = [];
+    if (size || (next.soft ?? -1) !== (this.doc.soft ?? -1)) this.chunks.clear();
     this.invalidate(this.doc, next);
     this.doc = { ...next, updated: Date.now() };
     if (this.sel?.type === "items") this.sel = this.selOf(this.sel.ids!.filter((id) => this.doc.items.some((i) => i.id === id)));
     if (this.sel && !this.selected()) this.sel = null;
-    this.onChange(); this.onUI(); this.draw();
+    this.onChange(); this.onUI(); if (size) this.fit(); this.draw();
   }
   /** Änderungen, die nicht in den Verlauf gehören: Name, Sichtbarkeit, Raster. */
   patch(p: Partial<MapDoc>) { this.doc = { ...this.doc, ...p, updated: Date.now() }; if (p.soft !== undefined) this.chunks.clear(); this.onChange(); this.onUI(); this.draw(); }
   private step(from: MapDoc[], to: MapDoc[]) {
     const d = from.pop(); if (!d) return;
-    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: this.doc.grid, style: this.doc.style, dark: this.doc.dark, sun: this.doc.sun, region: this.doc.region, soft: this.doc.soft });
+    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: { ...d.grid, show: this.doc.grid.show }, style: this.doc.style, dark: this.doc.dark, sun: this.doc.sun, region: this.doc.region, soft: this.doc.soft });
   }
   /** Läuft gerade eine Geste? */
   get busy() { return this.g.k !== "none" || !!this.live; }
   /** Fassung von einem anderen Gerät übernehmen. Der alte Verlauf passt nicht mehr dazu. */
   load(d: MapDoc) { this.past = []; this.future = []; this.sel = null; this.lastPlaced = null; this.dab = null; this.doc = d; this.chunks.clear(); this.onUI(); this.draw(); }
+  /** Neue Kartengröße. Rückgängig machen geht wie bei jeder Änderung. */
+  setSize(next: MapDoc) { this.sel = null; this.lastPlaced = null; this.commit({ ...next, name: this.doc.name }); }
   undo() { this.step(this.past, this.future); }
   redo() { this.step(this.future, this.past); }
   get canUndo() { return this.past.length > 0; }
@@ -710,7 +714,7 @@ export class Editor {
   private desk(c: CanvasRenderingContext2D): CanvasPattern {
     if (!this.table) {
       const t = document.createElement("canvas"); t.width = t.height = 48; const q = t.getContext("2d")!;
-      q.fillStyle = "#24424a"; q.fillRect(0, 0, 48, 48); q.strokeStyle = "rgba(160,205,200,.07)"; q.lineWidth = 1;
+      const css = getComputedStyle(document.documentElement); q.fillStyle = css.getPropertyValue("--table"); q.fillRect(0, 0, 48, 48); q.strokeStyle = `rgb(${css.getPropertyValue("--weave")} / .07)`; q.lineWidth = 1;
       q.beginPath(); for (let i = -48; i < 96; i += 12) { q.moveTo(i, 0); q.lineTo(i + 48, 48); q.moveTo(i + 48, 0); q.lineTo(i, 48); } q.stroke();
       this.table = c.createPattern(t, "repeat")!;
     }
@@ -721,7 +725,7 @@ export class Editor {
     this.tick++;
     const c = this.ctx, d = this.live ?? this.doc, { w, h } = worldSize(d.grid), v = this.view, k = v.z * this.dpr;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.fillStyle = this.desk(c); c.fillRect(0, 0, this.size.w, this.size.h);
-    c.fillStyle = "rgba(6,18,22,.38)"; c.fillRect(v.x + 5, v.y + 7, w * v.z, h * v.z);
+    c.fillStyle = "rgba(10,12,14,.38)"; c.fillRect(v.x + 5, v.y + 7, w * v.z, h * v.z);
     c.setTransform(k, 0, 0, k, v.x * this.dpr, v.y * this.dpr);
     const view: Box = [-v.x / v.z, -v.y / v.z, (this.size.w - v.x) / v.z, (this.size.h - v.y) / v.z];
     c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
@@ -740,16 +744,16 @@ export class Editor {
     if (this.set.lightView) drawLighting(c, d, lamps ? lum : 1);
     c.restore();
     const g = this.g, way = g.k === "trace" ? g.pts : this.set.tool === "measure" ? this.track : [];
-    if (way.length > 1) { c.beginPath(); way.forEach((q, i) => (i ? c.lineTo(...q) : c.moveTo(...q))); c.lineJoin = c.lineCap = "round"; c.strokeStyle = "rgba(12,30,36,.75)"; c.lineWidth = 6 / v.z; c.stroke(); c.strokeStyle = "#ffd15c"; c.lineWidth = 3 / v.z; c.stroke(); }
+    if (way.length > 1) { c.beginPath(); way.forEach((q, i) => (i ? c.lineTo(...q) : c.moveTo(...q))); c.lineJoin = c.lineCap = "round"; c.strokeStyle = "rgba(16,20,26,.75)"; c.lineWidth = 6 / v.z; c.stroke(); c.strokeStyle = PICK; c.lineWidth = 3 / v.z; c.stroke(); }
     if (this.set.tool === "light") drawLightIcons(c, d, 1 / v.z, this.sel?.type === "light" ? this.sel.id : null);
     this.drawSelection(c, d); this.drawMeasure(c);
-    if (g.k === "band" && g.moved) { c.setTransform(k, 0, 0, k, v.x * this.dpr, v.y * this.dpr); c.beginPath(); c.rect(g.a[0], g.a[1], g.b[0] - g.a[0], g.b[1] - g.a[1]); c.fillStyle = "rgba(255,209,92,.16)"; c.fill(); c.strokeStyle = "#ffd15c"; c.lineWidth = 2 / v.z; c.stroke(); }
+    if (g.k === "band" && g.moved) { c.setTransform(k, 0, 0, k, v.x * this.dpr, v.y * this.dpr); c.beginPath(); c.rect(g.a[0], g.a[1], g.b[0] - g.a[0], g.b[1] - g.a[1]); c.fillStyle = "rgba(138,208,255,.16)"; c.fill(); c.strokeStyle = PICK; c.lineWidth = 2 / v.z; c.stroke(); }
   }
 
   private drawSelection(c: CanvasRenderingContext2D, d: MapDoc) {
     const s = this.sel; if (!s || s.type === "light") return;
-    const px = 1 / this.view.z, frame = () => { c.strokeStyle = "rgba(12,30,36,.8)"; c.lineWidth = 4 * px; c.stroke(); c.strokeStyle = "#ffd15c"; c.lineWidth = 2 * px; c.stroke(); };
-    const knob = (x: number, y: number, round: boolean) => { c.beginPath(); round ? c.arc(x, y, 9 * px, 0, 7) : c.rect(x - 8 * px, y - 8 * px, 16 * px, 16 * px); c.fillStyle = "#ffd15c"; c.fill(); c.strokeStyle = "#12292f"; c.lineWidth = 2 * px; c.stroke(); };
+    const px = 1 / this.view.z, frame = () => { c.strokeStyle = "rgba(16,20,26,.8)"; c.lineWidth = 4 * px; c.stroke(); c.strokeStyle = PICK; c.lineWidth = 2 * px; c.stroke(); };
+    const knob = (x: number, y: number, round: boolean) => { c.beginPath(); round ? c.arc(x, y, 9 * px, 0, 7) : c.rect(x - 8 * px, y - 8 * px, 16 * px, 16 * px); c.fillStyle = PICK; c.fill(); c.strokeStyle = PICK_EDGE; c.lineWidth = 2 * px; c.stroke(); };
     const dashed = (b: Box) => { const m = 7 * px; c.beginPath(); c.rect(b[0] - m, b[1] - m, b[2] - b[0] + m * 2, b[3] - b[1] + m * 2); c.setLineDash([8 * px, 6 * px]); frame(); c.setLineDash([]); };
     if (this.inner) dashed(this.around(d.items.filter((i) => i.g === this.inner)));
     if (s.type === "items") {
@@ -794,7 +798,7 @@ export class Editor {
   private tag(c: CanvasRenderingContext2D, t: string, wx: number, wy: number) {
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.font = "700 16px 'Alegreya Sans', sans-serif";
     const m = c.measureText(t).width + 20, x = Math.max(m / 2 + 6, Math.min(this.size.w - m / 2 - 6, this.view.x + wx * this.view.z)), y = Math.max(24, this.view.y + wy * this.view.z - 24);
-    c.fillStyle = "#12292f"; c.beginPath(); c.roundRect(x - m / 2, y - 14, m, 28, 6); c.fill(); c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(t, x, y + 1);
+    c.fillStyle = PICK_EDGE; c.beginPath(); c.roundRect(x - m / 2, y - 14, m, 28, 6); c.fill(); c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(t, x, y + 1);
   }
 }
 

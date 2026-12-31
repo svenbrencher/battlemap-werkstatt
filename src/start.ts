@@ -1,3 +1,4 @@
+import { openThemes } from "./themes";
 import { parseAssets, saveAssets } from "./assets";
 import { active, lookTag } from "./looks";
 import { openLooks } from "./lookui";
@@ -109,8 +110,10 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
     } catch (e) { toast((e as Error).message); }
   } });
 
+  const looks = h("button", { type: "button", onclick: () => openThemes() }, "Aussehen");
+
   root.replaceChildren(h("main", { class: "start" },
-    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("div", { class: "row" }, sync.el, style, h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen")), pick),
+    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("div", { class: "row" }, sync.el, style, looks, h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen")), pick),
     saved, h("section", null, h("h2", null, "Neue Karte"), h("div", { class: "bench" }, sheets, form))));
   return () => { alive = false; sync.stop(); removeEventListener("sync-data", refresh); removeEventListener("look", restyle); };
 }
