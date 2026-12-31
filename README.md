@@ -15,7 +15,8 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 | Gerade gesetztes Element noch einmal antippen | wählt es aus, statt ein zweites zu setzen |
 | Zwei Finger | verschieben und zoomen |
 | Kurz mit zwei / drei Fingern tippen | rückgängig / wiederholen |
-| *Auswahl → Mehrere*, dann antippen oder Rahmen ziehen | wählt mehrere Elemente, am Mac auch mit gedrückter Umschalttaste |
+| *Bearbeiten → Rahmen* oder *Lasso*, dann ziehen | wählt mehrere Elemente, um sie gemeinsam zu bewegen. Die Karte bleibt dabei stehen, am Mac geht es auch mit gedrückter Umschalttaste |
+| Doppeltipp auf eine Wand oder einen Weg | zeigt die Punkte: ziehen verschiebt sie, am kleinen Plus entsteht ein neuer |
 | Doppeltipp mit *Räume → Boden* in einen Raum | der ganze Raum bekommt diesen Boden |
 | Apple Pencil bei Boden und Wänden | der Stift zeichnet, ein Finger verschiebt |
 | Leertaste oder rechte Maustaste + Ziehen | verschieben |
@@ -24,6 +25,10 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 | Bild auf, Bild ab, Pos1, Ende | eine Stufe nach vorn oder hinten, ganz nach vorn oder hinten |
 
 Eine Stufe in der Reihenfolge springt über das nächste Element, das die Auswahl berührt. Ein Doppeltipp auf ein Element einer Gruppe öffnet sie: Dann bearbeitest Du es einzeln, ein Tipp daneben oder Esc schließt sie wieder. An den Griffen einer Gruppe drehst und skalierst Du alle Teile gemeinsam.
+
+Das Schloss in der Leiste sperrt ein Element, eine Wand oder einen Weg. Gesperrtes lässt sich auswählen, aber nicht bewegen, ändern oder löschen, und Rahmen und Lasso übergehen es.
+
+*Bearbeiten → Bild einfügen* setzt ein einzelnes Bild, etwa ein transparentes PNG, auf die Karte und legt es in die Bibliothek. Am Mac geht auch Hineinziehen.
 
 Unter *Ansicht* änderst Du die Kartengröße: An jeder Seite lassen sich Felder ansetzen oder wegnehmen. Dort und auf der Startseite wählst Du auch das Aussehen der App (Zwerge, Elfen, Halblinge, Tieflinge, Drow, Gnome oder automatisch nach Gerät).
 

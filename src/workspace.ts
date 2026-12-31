@@ -3,6 +3,7 @@ import type { Sun } from "./types";
 import { floorPart } from "./parts";
 import { isFav, toggleFav, used } from "./assets";
 import { Editor, type Settings, type Tool } from "./editor";
+import { openPicture } from "./picture";
 import { openExport } from "./exporting";
 import { openFloorImport } from "./floors";
 import { find, lackMark, nothing, openLibrary, tagRow, viewPicker, type Entry, type Filter } from "./library";
@@ -28,8 +29,8 @@ import { h, icon, segmented, toast } from "./ui";
 /** Boden, Wände und Türen teilen sich auf Battlemaps ein Werkzeug. */
 const ROOM = [["ground", "Boden"], ["wall", "Wände"], ["door", "Türen"]] as [RoomTool, string][];
 type RoomTool = "ground" | "wall" | "door"; type Menu = Tool | "room";
-const TOOLS: [Menu, string][] = [["select", "Auswahl"], ["room", "Räume"], ["library", "Elemente"], ["light", "Licht"], ["layers", "Ansicht"]];
-const REGION_TOOLS: [Menu, string][] = [["select", "Auswahl"], ["ground", "Gelände"], ["route", "Wege"], ["library", "Orte"], ["names", "Namen"], ["measure", "Messen"], ["layers", "Ansicht"]];
+const TOOLS: [Menu, string][] = [["select", "Bearbeiten"], ["room", "Räume"], ["library", "Elemente"], ["light", "Licht"], ["layers", "Ansicht"]];
+const REGION_TOOLS: [Menu, string][] = [["select", "Bearbeiten"], ["ground", "Gelände"], ["route", "Wege"], ["library", "Orte"], ["names", "Namen"], ["measure", "Messen"], ["layers", "Ansicht"]];
 const DOORS: [DoorKind, string][] = [["door", "Tür"], ["double", "Doppeltür"], ["secret", "Geheimtür"], ["grate", "Gitter"], ["window", "Fenster"], ["arch", "Durchgang"]];
 
 const RIVERS: [string, string][] = [["1", "Bach"], ["2", "Fluss"], ["4", "Strom"]];
@@ -69,12 +70,13 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const undo = h("button", { type: "button", class: "ico", "aria-label": "Rückgängig", title: "Rückgängig (⌘Z)", onclick: () => ed.undo() }, icon("undo"));
   const redo = h("button", { type: "button", class: "ico", "aria-label": "Wiederholen", title: "Wiederholen (⇧⌘Z)", onclick: () => ed.redo() }, icon("redo"));
   const name = h("input", { type: "text", class: "name", value: doc.name, "aria-label": "Name der Karte", maxLength: 80, onchange: () => { name.value = name.value.trim() || ed.doc.name; ed.patch({ name: name.value }); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") name.blur(); }, onfocus: () => name.select() });
+  const picture = h("input", { type: "file", "data-picture": "", accept: "image/*", hidden: true, onchange: () => { const f = picture.files?.[0]; picture.value = ""; if (f) addPicture(f); } });
   const tools = h("nav", { class: "tools", "aria-label": "Werkzeuge" }, (region ? REGION_TOOLS : TOOLS).map(([id, label]) => h("button", { type: "button", "data-tool": id, onclick: () => pickTool(id) }, icon(id), label)));
   root.replaceChildren(h("div", { class: "work" },
     h("header", { class: "bar" }, h("button", { type: "button", class: "ico", "aria-label": "Zur Startseite", onclick: async () => { await save(); home(); } }, icon("back")), name, undo, redo,
       h("button", { type: "button", class: "ico", "aria-label": "Ganze Karte zeigen", title: "Ganze Karte zeigen", onclick: () => ed.fit() }, icon("fit")),
       h("button", { type: "button", class: "ico accent", "aria-label": "Exportieren", title: "Exportieren", onclick: () => openExport(ed.doc) }, icon("export"))),
-    h("div", { class: "stage" }, canvas, actions), panel, tools));
+    h("div", { class: "stage" }, canvas, actions), panel, tools), picture);
 
   const ed = new Editor(canvas, doc, set);
   ed.toast = toast;
@@ -114,17 +116,27 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
 
   function drawActions() {
     const s = ed.sel, o = ed.selected(); if (s?.type !== "item" && s?.type !== "items") stacking = false; actions.hidden = !s || !o; if (!s || !o) return;
+    actions.classList.toggle("high", set.tool === "select" && ed.low);
     if (actions.contains(document.activeElement) && document.activeElement?.matches("input")) return;
     const b = (i: string, label: string, on: () => void) => h("button", { type: "button", class: "ico", "aria-label": label, title: label, onclick: on }, icon(i));
     const pickOf = <T extends string>(label: string, opts: [T, string][], v: T, on: (v: T) => void) => h("select", { "aria-label": label, onchange: (e: Event) => { on((e.target as HTMLSelectElement).value as T); (e.target as HTMLElement).blur(); } }, opts.map(([k, t]) => h("option", { value: k, selected: k === v }, t)));
-    const kids: Node[] = [];
+    const kids: Node[] = [], lock = () => { const on = ed.locked, q = b(on ? "lock" : "unlock", on ? "Entsperren" : "Sperren", () => ed.setLock(!on)); q.setAttribute("aria-pressed", String(on)); return q; };
+    if (ed.locked && s.type !== "door") {
+      const n = s.type === "items" ? `${ed.chosen.length} Elemente` : s.type === "wall" ? WALLS.find((w) => w.id === (o as Wall).style)!.name : s.type === "route" ? ROUTES.find((r) => r.id === (o as Route).kind)!.name : (o as Item).label || prop((o as Item).def)!.name;
+      actions.replaceChildren(h("div", { class: "acts" }, h("strong", null, n), h("small", null, "gesperrt"), lock(), ...(s.type === "item" || s.type === "items" ? [b("copy", "Duplizieren", () => ed.duplicate())] : []))); return;
+    }
+    if (ed.nodes) {
+      const drop = b("trash", "Punkt löschen", () => ed.dropNode()); drop.disabled = !ed.canDropNode;
+      actions.replaceChildren(h("div", { class: "acts" }, h("strong", null, "Punkte"), drop, h("button", { type: "button", class: "main", onclick: () => ed.editNodes(false) }, "Fertig"))); return;
+    }
+    const points = () => b("nodes", "Punkte bearbeiten", () => { if (set.tool !== "select") pickTool("select", true); ed.editNodes(true); });
     const stack = () => { const q = b("stack", "Reihenfolge", () => { stacking = !stacking; drawActions(); }); q.setAttribute("aria-expanded", String(stacking)); q.setAttribute("aria-pressed", String(stacking)); return q; };
     if (s.type === "items") {
       const l = ed.chosen, one = !!l[0]?.g && l.every((i) => i.g === l[0].g);
       kids.push(h("strong", null, one ? `Gruppe (${l.length})` : `${l.length} Elemente`));
       kids.push(one ? b("ungroup", "Gruppe auflösen", () => ed.ungroup()) : b("group", "Gruppieren", () => ed.group()));
       if (!region) kids.push(b("rotate", "Um 45 Grad drehen", () => ed.turn()));
-      kids.push(stack(), b("copy", "Duplizieren", () => ed.duplicate()));
+      kids.push(stack(), lock(), b("copy", "Duplizieren", () => ed.duplicate()));
     } else if (s.type === "item") {
       const i = o as Item, d = prop(i.def)!;
       if (isText(i)) kids.push(h("input", { type: "text", value: i.label ?? "", "aria-label": "Text", maxLength: 40, onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); (e.target as HTMLElement).blur(); if (v && ed.doc.items.some((x) => x.id === i.id)) ed.updateItem(i.id, { label: v }); } }),
@@ -134,12 +146,13 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       if (ed.inner) kids.push(b("group", "Ganze Gruppe auswählen", () => ed.leave()));
       if (!region) kids.push(b("rotate", "Um 45 Grad drehen", () => ed.updateItem(i.id, { rot: i.rot + Math.PI / 4 })));
       if (!isText(i)) kids.push(b("flip", "Spiegeln", () => ed.updateItem(i.id, { flip: !i.flip })));
-      kids.push(stack(), b("copy", "Duplizieren", () => ed.duplicate()));
+      kids.push(stack(), lock(), b("copy", "Duplizieren", () => ed.duplicate()));
       const star = b("star", isFav(d.id) ? "Aus den Favoriten nehmen" : "Zu den Favoriten", () => { toggleFav(d.id); drawActions(); if (set.tool === "library" && lib.view === "fav") repaint(); }); star.setAttribute("aria-pressed", String(isFav(d.id))); if (!isText(i)) kids.push(star);
     } else if (s.type === "route") {
       const r = o as Route, n = lineLength(routeLine(r)), g = ed.doc.region;
       kids.push(pickOf("Wegart", ROUTES.map((x) => [x.id, x.name]), r.kind, (k) => ed.updateRoute(r.id, { kind: k, w: k === "river" ? r.w ?? 2 : undefined })));
       if (r.kind === "river") kids.push(segmented("Stärke", RIVERS, String(r.w ?? 2), (v) => { set.river = Number(v); ed.updateRoute(r.id, { w: Number(v) }); }), b("flip", "Fließrichtung umkehren", () => ed.updateRoute(r.id, { pts: r.pts.slice().reverse() })));
+      if (set.tool === "select") kids.push(points(), lock());
       if (g) kids.push(h("strong", null, `${num(n * g.per)} ${UNIT[g.unit]}`));
     } else if (s.type === "cross") {
       const x = o as Crossing; kids.push(segmented<CrossKind>("Flussübergang", [["bridge", "Brücke"], ["ford", "Furt"], ["none", "Ohne"]], x.kind, (k) => ed.setCrossing(x, k)));
@@ -154,7 +167,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         h("input", { type: "color", value: l.color, "aria-label": "Lichtfarbe", onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value; (e.target as HTMLElement).blur(); if (ed.doc.lights?.some((x) => x.id === l.id)) ed.updateLight(l.id, { color: v }); } }), b("copy", "Duplizieren", () => ed.duplicate()));
     } else {
       const w = o as Wall;
-      kids.push(pickOf("Wandart", WALLS.map((x) => [x.id, x.name]), w.style, (k: WallStyle) => ed.updateWall(w.id, { style: k, low: !!WALLS.find((x) => x.id === k)!.low })), segmented("Höhe", HEIGHTS, w.low ? "low" : "full", (v) => ed.updateWall(w.id, { low: v === "low" })));
+      kids.push(pickOf("Wandart", WALLS.map((x) => [x.id, x.name]), w.style, (k: WallStyle) => ed.updateWall(w.id, { style: k, low: !!WALLS.find((x) => x.id === k)!.low })), segmented("Höhe", HEIGHTS, w.low ? "low" : "full", (v) => ed.updateWall(w.id, { low: v === "low" })), ...(set.tool === "select" ? [points(), lock()] : []));
     }
     if (s.type !== "cross") kids.push(b("trash", "Löschen", () => ed.remove()));
     const top: Node[] = [];
@@ -170,27 +183,39 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const tiles = (...k: Node[]) => h("div", { class: "tiles" }, ...k);
   const repaint = () => { const x = panel.querySelector(".tiles")?.scrollLeft ?? 0, y = panel.scrollTop; panelView(); const t = panel.querySelector(".tiles"); if (t) t.scrollLeft = x; panel.scrollTop = y; };
 
+  /** Selteneres hinter „Mehr“. Am Mac ist Platz, dort steht es immer offen. */
+  const opened = new Set<string>();
+  function more(key: string, first: (Node | false)[], rest: (Node | false)[], open = opened.has(key)): Node {
+    const box = h("div", { class: `opts wrap rest${open ? "" : " shut"}` }, ...rest);
+    const b = h("button", { type: "button", class: "more", "aria-expanded": String(open), onclick: () => { const shut = box.classList.toggle("shut"); shut ? opened.delete(key) : opened.add(key); b.setAttribute("aria-expanded", String(!shut)); } }, "Mehr");
+    return h("div", { class: "moregroup" }, h("div", { class: "opts" }, ...first, b), box);
+  }
+  const addPicture = (f: File, at?: [number, number]) => void openPicture(f, (id) => { pickTool("select", true); ed.placeCentre(id, at); });
+  canvas.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); });
+  canvas.addEventListener("drop", (e) => { const f = [...(e.dataTransfer?.files ?? [])].find((x) => x.type.startsWith("image/")); if (f) { e.preventDefault(); addPicture(f, ed.toWorld(e.clientX, e.clientY)); } });
+
   function panelView() {
     panel.dataset.tool = set.tool;
     const kids: (Node | false)[] = [];
-    if (set.tool === "select") kids.push(h("p", { class: "hint" }, (region ? "Tippe einen Ort, einen Namen oder einen Weg an." : "Tippe ein Element, eine Wand oder eine Tür an.") + " Mit zwei Fingern verschiebst und zoomst Du. Doppeltipp auf ein Element einer Gruppe bearbeitet es einzeln. Kurz mit zwei Fingern tippen macht den letzten Schritt rückgängig."),
-      h("div", { class: "opts" }, segmented("Auswählen", [["one", "Einzeln"], ["many", "Mehrere"]], set.multi ? "many" : "one", (v) => { set.multi = v === "many"; repaint(); }), snapBox()),
-      set.multi && h("p", { class: "hint" }, "Tippe Elemente nacheinander an oder zieh auf freier Fläche einen Rahmen. Danach kannst Du sie gruppieren."));
+    if (set.tool === "select") kids.push(
+      h("div", { class: "opts" }, segmented("Ziehen auf der Karte", [["pan", "Karte schieben"], ["band", "Rahmen"], ["lasso", "Lasso"]], set.multi || "pan", (v) => { set.multi = v === "pan" ? false : v; repaint(); })),
+      h("div", { class: "opts" }, h("button", { type: "button", class: "withicon", onclick: () => picture.click() }, icon("picture"), "Bild einfügen"), snapBox()),
+      h("p", { class: "hint" }, set.multi ? `${set.multi === "band" ? "Zieh einen Rahmen um Elemente" : "Umkreise Elemente"}, um sie gemeinsam zu bewegen. Antippen nimmt einzelne dazu oder heraus. Die Karte bewegst Du mit zwei Fingern.` : `${region ? "Tippe einen Ort, einen Namen oder einen Weg an." : "Tippe ein Element, eine Wand oder eine Tür an."} Doppeltipp öffnet Gruppen und zeigt die Punkte von ${region ? "Wegen" : "Wänden"}.`));
     if (!region && ROOM.some(([k]) => k === set.tool)) kids.push(segmented("Räume", ROOM, set.tool as RoomTool, (v) => { lastRoom = v; pickTool("room"); }));
     if (set.tool === "ground") {
-      const modes: [Settings["groundMode"], string][] = [["brush", "Pinsel"], ["cells", "Felder"]]; if (!ed.doc.grid.kind.startsWith("hex")) modes.push(["rect", "Rechteck"]);
-      kids.push(h("div", { class: "opts" }, segmented("Zeichenart", modes, set.groundMode, (v) => { set.groundMode = v; repaint(); }),
-        set.groundMode === "brush" && h("label", { class: "range" }, h("span", null, "Breite"), h("input", { type: "range", min: "0.5", max: "8", step: "0.5", value: String(set.brush), oninput: (e: Event) => { set.brush = Number((e.target as HTMLInputElement).value); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = String(set.brush).replace(".", ","); } }), h("output", null, String(set.brush).replace(".", ","))),
-        set.groundMode === "rect" && snapBox()));
-      if (!region) kids.push(bar(floor, "Böden suchen"));
+      const modes: [Settings["groundMode"], string][] = [["brush", "Pinsel"], ["cells", "Felder"]]; if (!ed.doc.grid.kind.startsWith("hex")) modes.push(["rect", "Rechteck"]); modes.push(["circle", "Kreis"]);
+      const mode = segmented("Zeichenart", modes, set.groundMode, (v) => { set.groundMode = v; repaint(); }), size = set.groundMode === "brush" ? h("label", { class: "range" }, h("span", null, "Breite"), h("input", { type: "range", min: "0.5", max: "8", step: "0.5", value: String(set.brush), oninput: (e: Event) => { set.brush = Number((e.target as HTMLInputElement).value); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = String(set.brush).replace(".", ","); } }), h("output", null, String(set.brush).replace(".", ","))) : ["rect", "circle"].includes(set.groundMode) && snapBox();
+      if (region) kids.push(h("div", { class: "opts" }, mode, size));
+      else kids.push(more("ground", [mode], [bar(floor, "Böden suchen")], opened.has("ground") || floor.view !== "alle" || !!floor.query), size && h("div", { class: "opts" }, size));
       const pick = (id: Paint, label: string, pic: Node) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.paint === id), onclick: () => { set.paint = id; repaint(); } }, pic, label, id !== "erase" && lacking(floorPart(id)) && lackMark());
       if (region) kids.push(h("p", { class: "hint" }, "Küsten, Bäume und Berge entstehen beim Malen von selbst."));
       const sample = region ? landSample : swatch;
       kids.push(tiles(...(region ? REGION_TERRAINS.map((t) => pick(t.id, t.name, sample(t.id))) : []), pick("erase", `Radierer (${terrain(ed.doc.base).name})`, sample(ed.doc.base)), ...(region ? [] : [...floorTiles(pick), addFloor(), h("p", { class: "hint" }, "Doppeltipp in einen Raum füllt ihn ganz mit dem gewählten Boden.")])));
     }
     if (set.tool === "wall") {
-      kids.push(h("div", { class: "opts" }, segmented("Zeichenart", [["room", "Raum"], ["line", "Linie"], ["free", "Freihand"]], set.wallMode, (v) => { set.wallMode = v; repaint(); }), segmented("Höhe", HEIGHTS, set.wallLow ? "low" : "full", (v) => { set.wallLow = v === "low"; repaint(); }), snapBox(),
-        set.wallMode !== "line" && h("label", { class: "pick" }, h("span", null, "Boden"), h("select", { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; set.roomFloor = (v || null) as TerrainId | null; } }, h("option", { value: "", selected: !set.roomFloor }, "nicht füllen"), allFloors().map((t) => h("option", { value: t.id, selected: t.id === set.roomFloor }, t.name))))));
+      kids.push(more("wall", [segmented("Zeichenart", [["room", "Raum"], ["circle", "Kreis"], ["line", "Linie"], ["free", "Freihand"]], set.wallMode, (v) => { set.wallMode = v; repaint(); })],
+        [segmented("Höhe", HEIGHTS, set.wallLow ? "low" : "full", (v) => { set.wallLow = v === "low"; repaint(); }), snapBox(),
+        set.wallMode !== "line" && h("label", { class: "pick" }, h("span", null, "Boden"), h("select", { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; set.roomFloor = (v || null) as TerrainId | null; } }, h("option", { value: "", selected: !set.roomFloor }, "nicht füllen"), allFloors().map((t) => h("option", { value: t.id, selected: t.id === set.roomFloor }, t.name))))]));
       kids.push(tiles(...WALLS.map((w) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.wallStyle === w.id), onclick: () => { set.wallStyle = w.id; set.wallLow = !!w.low; repaint(); } }, wallSample(w.id, set.wallStyle === w.id ? set.wallLow : !!w.low), w.name, lacking(`m-${w.id}`) && lackMark()))),
         h("p", { class: "hint" }, set.wallLow ? "Halbhoch: versperrt den Weg, aber nicht Blick und Licht." : WALLS.find((w) => w.id === set.wallStyle)!.see ? "Versperrt den Weg. Blick und Licht gehen hindurch." : "Versperrt Weg, Blick und Licht."));
     }
@@ -198,12 +223,12 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     if (set.tool === "light") {
       kids.push(...sunBox());
       const dark = ed.doc.dark ?? 0, pct = (v: number) => `${Math.round(v * 100)} %`;
-      kids.push(h("div", { class: "opts" },
-        h("label", { class: "range" }, h("span", null, "Dunkelheit"), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(dark), oninput: (e: Event) => { const v = Number((e.target as HTMLInputElement).value); ed.patch({ dark: v }); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = pct(v); } }), h("output", null, pct(dark))),
+      kids.push(more("light", [
+        h("label", { class: "range" }, h("span", null, "Dunkelheit"), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(dark), oninput: (e: Event) => { const v = Number((e.target as HTMLInputElement).value); ed.patch({ dark: v }); ((e.target as HTMLElement).nextElementSibling as HTMLElement).textContent = pct(v); } }), h("output", null, pct(dark)))], [
         h("label", { class: "check" }, h("input", { type: "checkbox", checked: set.lightView, onchange: (e: Event) => { set.lightView = (e.target as HTMLInputElement).checked; ed.draw(); } }), h("span", null, "Vorschau zeigen")),
-        h("button", { type: "button", onclick: () => { const l = missingLights(ed.doc); if (!l.length) { toast("Alle Feuer, Kerzen und Kristalle leuchten schon, oder die Karte hat keine."); return; } ed.addLights(l); toast(l.length === 1 ? "1 Licht ergänzt." : `${l.length} Lichter ergänzt.`); } }, "Feuer und Kerzen beleuchten")));
+        h("button", { type: "button", onclick: () => { const l = missingLights(ed.doc); if (!l.length) { toast("Alle Feuer, Kerzen und Kristalle leuchten schon, oder die Karte hat keine."); return; } ed.addLights(l); toast(l.length === 1 ? "1 Licht ergänzt." : `${l.length} Lichter ergänzt.`); } }, "Feuer und Kerzen beleuchten"), glowBox()]));
       kids.push(tiles(...LIGHTS.map((l) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.light === l.id), onclick: () => { set.light = l.id; ed.select(null); repaint(); } }, h("span", { class: "glow", style: `--c:${l.color}` }), l.name))),
-        glowBox(), h("p", { class: "hint" }, "Tippe auf die Karte, um das Licht zu setzen. Am blauen Griff änderst Du die Reichweite."));
+        h("p", { class: "hint" }, "Tippe auf die Karte, um das Licht zu setzen. Am blauen Griff änderst Du die Reichweite."));
     }
     if (set.tool === "route") {
       if (set.route === "river") kids.push(h("div", { class: "opts" }, segmented("Stärke", RIVERS, String(set.river), (v) => { set.river = Number(v); repaint(); })));

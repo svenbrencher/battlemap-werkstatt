@@ -25,7 +25,7 @@ export type GroundOp =
 export const WALL_STYLES = ["stone", "ruin", "wood", "drystone", "palisade", "fence", "iron", "cave", "hedge"] as const;
 export type WallStyle = (typeof WALL_STYLES)[number];
 /** low: halbhoch, also ein Hindernis, über das man hinwegsieht. */
-export interface Wall { id: string; pts: Pt[]; closed: boolean; style: WallStyle; low?: boolean }
+export interface Wall { id: string; pts: Pt[]; closed: boolean; style: WallStyle; low?: boolean; /** Gesperrt: auswählbar, aber nicht zu verändern. */ lock?: boolean }
 
 export const LIGHT_KINDS = ["torch", "candle", "lantern", "fire", "embers", "magic", "fungus", "daylight"] as const;
 export type LightKind = (typeof LIGHT_KINDS)[number];
@@ -40,6 +40,7 @@ export interface Door { id: string; wall: string; seg: number; pos: number; len:
 export interface Item {
   id: string; def: string; layer: Exclude<BaseLayer, "ground">;
   x: number; y: number; s: number; rot: number; flip: boolean; label?: string;
+  lock?: boolean;
   /** Elemente mit gleicher Kennung bilden eine Gruppe. */
   g?: string;
 }
@@ -50,7 +51,7 @@ export const ROUTE_KINDS = ["river", "road", "trail", "border", "sail"] as const
 export type RouteKind = (typeof ROUTE_KINDS)[number];
 /** Flüsse laufen von der Quelle zur Mündung. w: Stärke 1 bis 4, nur bei Flüssen. */
 export interface Route {
-  id: string; kind: RouteKind; pts: Pt[]; w?: number;
+  id: string; kind: RouteKind; pts: Pt[]; w?: number; lock?: boolean;
   /** Umgestellte Flussübergänge dieser Straße, je Fluss und Querung. Fehlt einer: Straßen haben Brücken, Pfade Furten. */
   over?: Record<string, CrossKind>;
 }

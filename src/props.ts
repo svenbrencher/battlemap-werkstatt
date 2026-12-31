@@ -257,7 +257,8 @@ export function longShadow(d: PropDef, ppc: number, dx: number, dy: number): Lon
 
 /** Gerastertes Element samt Silhouette für den Schatten, je Auflösungsstufe einmal erzeugt. */
 export function sprite(d: PropDef, ppc: number): Sprite {
-  const lod = ppc <= 40 ? 40 : ppc <= 80 ? 80 : ppc <= 160 ? 160 : 240;
+  // Große eingefügte Bilder gröber, sonst sprengen sie auf iPhone und iPad den Bildspeicher
+  const lod = Math.min(ppc <= 40 ? 40 : ppc <= 80 ? 80 : ppc <= 160 ? 160 : 240, 2600 / Math.max(d.w, d.h));
   const key = d.id + "|" + lod;
   let s = cache.get(key);
   if (s) return s;
