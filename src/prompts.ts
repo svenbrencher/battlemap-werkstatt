@@ -24,10 +24,9 @@ export const STYLE_RENDER = "Realistisches, hochwertiges 3D-Rendering mit physik
 export const STYLE_PENCIL = "Handgezeichnete Buntstiftskizze aus einem Reisetagebuch. Lockere, leicht zittrige Zeichnung in dunkelbraunem Buntstift mit klarer, geschlossener Außenkontur, keine Striche darüber hinaus. Flächen mit sichtbaren, schräg geführten Strichlagen gefüllt, Schattierung durch dichtere Kreuzschraffur. Die Körnung von rauem Zeichenpapier erscheint nur innerhalb der Objekte, zwischen den Strichen scheint cremefarbenes Papier durch. Warme, gedeckte Farben. Jedes Objekt ist innerhalb seiner Kontur vollständig deckend.";
 
 /** Ein Prompt für mehrere Bögen auf einmal. Die Objekte zu benennen ist nicht nötig, die Bildmodelle halten sich an die Vorlage. */
-export function commonPrompt(style: string, o: { regional: boolean; ref: boolean; surfaces: boolean }): string {
+export function commonPrompt(style: string, o: { regional: boolean; surfaces: boolean }): string {
   return [
-    `Wandle ${o.ref ? "die angehängten Bögen" : "die angehängten Bilder"} in einen neuen Grafikstil um. Gib jedes als eigenes Bild aus.`,
-    ...(o.ref ? ["Das letzte angehängte Bild ist nur die Stilvorlage und wird nicht umgewandelt. Übernimm daraus Materialien, Farbwelt und Zeichenweise, keine Objekte."] : []),
+    "Wandle die angehängten Bilder in einen neuen Grafikstil um. Gib jedes als eigenes Bild aus.",
     "Behalte exakt bei: Anzahl, Reihenfolge, Position, Größe, Ausrichtung und Umriss jedes Objekts sowie das Seitenverhältnis 4:3. Ändere nur Material, Oberfläche und Zeichenweise.",
     ...(o.surfaces ? ["Quadratische Flächen sind Bodenmuster, waagerechte Streifen sind Mauern und Türen von oben. Behalte ihr Muster und ihre Fugen genau an derselben Stelle. Fülle sie gleichmäßig bis an die Kante, ohne Rahmen, Helligkeitsverlauf oder zusätzliche Gegenstände."] : []),
     `Stil: ${style.trim()}`,

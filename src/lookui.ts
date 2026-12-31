@@ -44,25 +44,22 @@ export function openLooks(o: { doc?: MapDoc } = {}) {
 
 /* ---------- Bearbeiten ---------- */
 function openLook(l: Look, fresh = false) {
-  const tpl = isTemplate(l.id); let ref = l.ref; const picked = new Set<string>();
+  const tpl = isTemplate(l.id); const picked = new Set<string>();
   const name = h("input", { type: "text", value: l.name, maxLength: 60 }), text = h("textarea", { rows: 8, value: l.prompt, maxLength: 4000, placeholder: "z. B. Aquarell auf rauem Papier, weiche Farbverläufe, feine Tuschekontur" });
-  const refBox = h("div", { class: "stack" }), pics = h("div", { class: "stack" });
-  const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => { const f = file.files?.[0]; file.value = ""; if (!f) return; try { ref = shrink(await readImage(f)); drawRef(); } catch { toast("Dieses Bild lässt sich nicht lesen. Nimm PNG, JPG oder WebP."); } } });
-  const drawRef = () => refBox.replaceChildren(...(ref ? [h("img", { class: "refpic", src: ref, alt: "Referenzbild" })] : []), h("div", { class: "row" }, h("button", { type: "button", onclick: () => file.click() }, ref ? "Anderes Bild" : "Bild wählen"), ref && h("button", { type: "button", onclick: () => { ref = undefined; drawRef(); } }, "Entfernen")));
-  const now = (): Look => ({ ...(look(l.id) ?? l), name: name.value.trim() || l.name, prompt: text.value.trim(), ref, at: Date.now() });
+  const pics = h("div", { class: "stack" });
+  const now = (): Look => ({ ...(look(l.id) ?? l), name: name.value.trim() || l.name, prompt: text.value.trim(), at: Date.now() });
   const d = dialog(fresh ? "Neuer Stil" : "Stil bearbeiten", h("div", { class: "stack" },
     h("label", { class: "field" }, h("span", null, "Name"), name),
     h("label", { class: "field" }, h("span", null, "Stil-Prompt"), text, h("small", null, "Beschreibe nur Material, Farbe und Zeichenweise. Anordnung, Kamera, Licht und Hintergrund ergänzt die Werkstatt.")),
-    h("div", { class: "field" }, h("span", null, "Referenzbild"), h("small", null, "Hängst Du es beim Umwandeln mit an, bleiben spätere Bögen im selben Look."), refBox), file,
     h("div", { class: "row" }, h("button", { type: "button", class: "main", onclick: async () => {
       if (!text.value.trim()) { toast("Der Stil-Prompt fehlt noch."); text.focus(); return; }
-      const x = now(); if (!x.ref) delete x.ref; try { await saveLooks([x]); syncSoon(); toast("Stil gesichert."); d.close(); } catch { fail(); }
+      const x = now(); try { await saveLooks([x]); syncSoon(); toast("Stil gesichert."); d.close(); } catch { fail(); }
     } }, "Stil sichern"),
     !fresh && h("button", { type: "button", onclick: () => {
       const n = countOf(l.id), q = dialog(tpl ? "Stil zurücksetzen" : "Stil löschen", h("p", null, `${n ? `${plural(n, "Bild wird", "Bilder werden")} gelöscht. ` : ""}${tpl ? "Der Prompt kehrt zur Vorgabe zurück." : `„${l.name}“ verschwindet auf allen abgeglichenen Geräten.`}`),
         h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: async () => { try { await dropLook(l.id); syncSoon(); } catch { fail(); return; } q.close(); d.close(); } }, tpl ? "Zurücksetzen" : "Löschen"), h("button", { type: "button", onclick: () => q.close() }, "Behalten")));
     } }, tpl ? "Zurücksetzen" : "Löschen")), pics));
-  d.classList.add("wide"); drawRef(); if (fresh) name.select();
+  d.classList.add("wide"); if (fresh) name.select();
 
   async function drawPics() {
     const list = ((await skinsOf(l.id)) as Skin[]).filter((s) => part(s.id.slice(l.id.length + 1))); picked.clear(); if (!list.length) { pics.replaceChildren(); return; }
@@ -76,11 +73,6 @@ function openLook(l: Look, fresh = false) {
   }
   if (!fresh) void drawPics();
 }
-/** Referenzbilder klein halten, sie wandern durch den Geräte-Sync. */
-function shrink(p: Pixels): string {
-  const k = Math.min(1, 1200 / Math.max(p.w, p.h)), c = h("canvas", { width: Math.round(p.w * k), height: Math.round(p.h * k) }), x = c.getContext("2d")!; x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = "high"; x.drawImage(toCanvas(p), 0, 0, c.width, c.height); return c.toDataURL("image/jpeg", 0.85);
-}
-
 /* ---------- Ausgeben ---------- */
 export interface Scope { doc?: MapDoc; scope?: string; given?: { label: string; ids: string[] } }
 let last = "";
@@ -97,7 +89,7 @@ export function openSheets(o: Scope) {
     // Kartensymbole stehen in Vorderansicht, alles andere in Draufsicht. Dafür braucht es zwei Fassungen, sonst eine.
     const flat = (s: Sheet) => isRegional(s.ids[0]) && kindOf(s.ids[0]) === "item", kinds = [false, true].flatMap((r) => { const l = sheets.filter((s) => flat(s) === r); return l.length ? [{ r, l }] : []; });
     const prompts = kinds.map(({ r, l: own }) => {
-      const out = commonPrompt(l.prompt, { regional: r, ref: !!l.ref, surfaces: own.some((s) => kindOf(s.ids[0]) !== "item") }), shown = h("p", { class: "prompt" }, out); shown.style.whiteSpace = "pre-line";
+      const out = commonPrompt(l.prompt, { regional: r, surfaces: own.some((s) => kindOf(s.ids[0]) !== "item") }), shown = h("p", { class: "prompt" }, out); shown.style.whiteSpace = "pre-line";
       const details = h("details", null, h("summary", null, "Prompt ansehen"), shown), nr = own.map((s) => sheets.indexOf(s) + 1), span = nr.length > 1 ? `Bögen ${nr[0]} bis ${nr[nr.length - 1]}` : `Bogen ${nr[0]}`;
       return h("div", { class: "stack common" }, h("div", { class: "row" }, h("button", { type: "button", class: "main", onclick: async () => { try { await navigator.clipboard.writeText(out); toast("Prompt kopiert."); } catch { details.open = true; getSelection()?.selectAllChildren(shown); toast("Kopieren ist gesperrt. Der Prompt ist markiert, kopiere ihn von Hand."); } } }, kinds.length > 1 ? `Prompt für ${span} kopieren` : "Prompt kopieren")), details);
     });
@@ -111,9 +103,8 @@ export function openSheets(o: Scope) {
           o.given && opt("given", o.given.label), o.doc && opt("map", "Von dieser Karte"), opt("all", "Alles für Battlemaps"), opt("region", "Alles für Regionalkarten"), h("optgroup", { label: "Ablagen" }, cats.map((c) => opt(`cat:${c}`, c)))))),
       segmented("Welche", [["miss", `Fehlende (${miss.length})`], ["all", `Alle (${ids.length})`]], only ? "miss" : "all", (v) => { only = v === "miss"; void draw(); }),
       ...(!use.length ? [h("p", null, !ids.length ? "Hier gibt es nichts umzuwandeln." : `Im Stil „${l.name}“ fehlt hier nichts mehr.`)] : [
-        h("ol", null, h("li", null, "Sichere die Bögen und kopiere den Prompt. Er gilt für alle Bögen."), h("li", null, "Lade mehrere Bögen zusammen in Gemini hoch, etwa drei auf einmal", l.ref ? ", das Referenzbild als letztes" : "", ", und füge den Prompt ein. Seitenverhältnis 4:3."), h("li", null, "Lies alle Ergebnisse hier in einem Rutsch wieder ein. Die Werkstatt erkennt, zu welchem Bogen sie gehören.")),
+        h("ol", null, h("li", null, "Sichere die Bögen und kopiere den Prompt. Er gilt für alle Bögen."), h("li", null, "Lade mehrere Bögen zusammen in Gemini hoch, etwa drei auf einmal, und füge den Prompt ein. Seitenverhältnis 4:3."), h("li", null, "Lies alle Ergebnisse hier in einem Rutsch wieder ein. Die Werkstatt erkennt, zu welchem Bogen sie gehören.")),
         h("div", { class: "row" }, sheets.length > 1 && h("button", { type: "button", onclick: async (e: Event) => { const b = e.currentTarget as HTMLButtonElement; b.disabled = true; try { const f: File[] = []; for (let i = 0; i < sheets.length; i++) f.push(new File([await blob(sheets[i])], name(i), { type: "image/png" })); keep(sheets); await many(f); } finally { b.disabled = false; } } }, `Alle ${sheets.length} Bögen sichern`),
-          l.ref && h("button", { type: "button", onclick: async () => deliver(await (await fetch(l.ref!)).blob(), `${slug(l.name)}-referenz.jpg`) }, "Referenzbild sichern"),
           h("button", { type: "button", onclick: () => openSkinImport(style) }, "Ergebnisse einlesen")), ...prompts, list]));
     for (const [i, s] of sheets.entries()) {
       await wait(0); if (!list.isConnected && list.parentNode !== body) return;
@@ -122,7 +113,7 @@ export function openSheets(o: Scope) {
     }
   }
   // Nur neu aufbauen, wenn sich hier wirklich etwas ändert: Auch das Merken eines Bogens meldet sich als Änderung
-  const sign = () => { const l = look(style); return l ? [l.name, l.prompt, l.ref?.length, pool().filter((i) => hasSkin(style, i)).length].join("|") : (style = looks()[0].id); };
+  const sign = () => { const l = look(style); return l ? [l.name, l.prompt, pool().filter((i) => hasSkin(style, i)).length].join("|") : (style = looks()[0].id); };
   const again = () => { const s = sign(); if (s !== seen) { seen = s; void draw(); } }; addEventListener("look", again); d.addEventListener("close", () => removeEventListener("look", again)); void draw();
 }
 /** Mehrere Bilder: über das Teilen-Menü in einem Rutsch, sonst nacheinander als Downloads. */
@@ -188,18 +179,18 @@ export function openSkinImport(start?: string) {
       h("p", null, "Wähle die umgewandelten Bögen, gern mehrere auf einmal. Auch der Testbogen mit Truhe, Fass und Stuhl wird erkannt."),
       h("button", { type: "button", class: "main big", onclick: () => file.click() }, "Bilder wählen"), h("p", { class: "hint" }, "Am Mac geht auch Hineinziehen oder Einfügen mit ⌘V."));
   }
-  interface Page { file: File; sheet: Sheet; score: number; ratio: number; ref: string; found: Find[]; off: Set<string> }
+  interface Page { file: File; sheet: Sheet; score: number; ratio: number; found: Find[]; off: Set<string> }
   async function take(files: File[]) {
     const l = look(style)!, known = knownSheets(l), pages: Page[] = []; let bad = 0;
     for (const [i, f] of files.entries()) {
       body.replaceChildren(h("p", { role: "status" }, files.length > 1 ? `Bild ${i + 1} von ${files.length} wird zerlegt …` : "Das Bild wird zerlegt …")); await wait(40); if (!d.open) return;
-      try { const src = await readImage(f), g = guessSheet(src, known), found = read(src, g.sheet, style); pages.push({ file: f, sheet: g.sheet, score: g.score, ratio: src.w / src.h, ref: l.ref ? "" : shrink(src), found, off: new Set() }); } catch { bad++; }
+      try { const src = await readImage(f), g = guessSheet(src, known), found = read(src, g.sheet, style); pages.push({ file: f, sheet: g.sheet, score: g.score, ratio: src.w / src.h, found, off: new Set() }); } catch { bad++; }
     }
     if (bad) toast(`${plural(bad, "Bild lässt", "Bilder lassen")} sich nicht lesen. Nimm PNG, JPG oder WebP.`);
     pages.length ? review(l, pages, known) : first();
   }
   function review(l: Look, pages: Page[], known: Sheet[]) {
-    let asRef = !l.ref; const go = h("button", { type: "button", class: "main" }), sections = h("div", { class: "stack" });
+    const go = h("button", { type: "button", class: "main" }), sections = h("div", { class: "stack" });
     const chosen = () => pages.flatMap((p) => p.found.filter((f) => f.skin && !p.off.has(f.el)).map((f) => f.skin!)), count = () => { const n = new Set(chosen().map((s) => s.id)).size; go.textContent = n ? `${plural(n, "Bild", "Bilder")} in „${l.name}“ übernehmen` : "Nichts ausgewählt"; go.disabled = !n; };
     const draw = () => {
       sections.replaceChildren(...pages.map((p, i) => {
@@ -217,14 +208,14 @@ export function openSkinImport(start?: string) {
     go.onclick = async () => {
       go.disabled = true;
       try {
-        const s = chosen(), ref = asRef ? pages[0].ref : "";
-        await saveLooks([...(ref ? [{ ...look(l.id)!, ref, at: Date.now() }] : []), ...s]); syncSoon();
+        const s = chosen();
+        await saveLooks(s); syncSoon();
         if (active()?.id !== l.id) await setActive(l.id);
         d.close(); toast(`${plural(new Set(s.map((x) => x.id)).size, "Bild", "Bilder")} übernommen. Der Stil „${l.name}“ ist jetzt an.`);
       } catch { go.disabled = false; fail(); }
     };
     body.replaceChildren(h("p", { class: "hint" }, "Links die Vorlage, rechts das Ergebnis. Tippe an, was nicht passt, dann wird es verworfen."), sections,
-      !l.ref ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: asRef, onchange: (e: Event) => { asRef = (e.target as HTMLInputElement).checked; } }), h("span", null, "Als Referenzbild des Stils merken", h("small", null, "Hilft späteren Bögen, denselben Look zu treffen."))) : "", h("div", { class: "row" }, go, h("button", { type: "button", onclick: first }, "Andere Bilder")));
+      h("div", { class: "row" }, go, h("button", { type: "button", onclick: first }, "Andere Bilder")));
     draw();
   }
   first();

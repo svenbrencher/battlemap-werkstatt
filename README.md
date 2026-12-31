@@ -16,7 +16,7 @@ Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub
 | Zwei Finger | verschieben und zoomen |
 | Kurz mit zwei / drei Fingern tippen | rückgängig / wiederholen |
 | *Auswahl → Mehrere*, dann antippen oder Rahmen ziehen | wählt mehrere Elemente, am Mac auch mit gedrückter Umschalttaste |
-| Doppeltipp mit dem Bodenwerkzeug in einen Raum | der ganze Raum bekommt diesen Boden |
+| Doppeltipp mit *Räume → Boden* in einen Raum | der ganze Raum bekommt diesen Boden |
 | Apple Pencil bei Boden und Wänden | der Stift zeichnet, ein Finger verschiebt |
 | Leertaste oder rechte Maustaste + Ziehen | verschieben |
 | ⌘Z, ⇧⌘Z, ⌘D, R, Entf | rückgängig, wiederholen, duplizieren, drehen, löschen |
@@ -70,7 +70,7 @@ Das Auswahlfeld links wechselt zwischen Überblick, vorgegebenen Ablagen, eigene
 
 ### Eigene Böden
 
-*Boden → Importieren* nimmt eine oder mehrere nahtlose Kacheln als PNG, JPG, WebP oder SVG. Du legst fest, wie viele Felder eine Kachel breit ist. Passen die Ränder vermutlich nicht zusammen, warnt der Dialog. Eigene Böden gibt es nur auf Battlemaps.
+*Räume → Boden → Importieren* nimmt eine oder mehrere nahtlose Kacheln als PNG, JPG, WebP oder SVG. Du legst fest, wie viele Felder eine Kachel breit ist. Passen die Ränder vermutlich nicht zusammen, warnt der Dialog. Eigene Böden gibt es nur auf Battlemaps.
 
 ## Stile
 
@@ -82,7 +82,7 @@ Ein Stil gibt Elementen, Böden, Wänden und Türen einen anderen Look, etwa als
 
 Bodenmuster schneidet die Werkstatt aus und macht sie wieder nahtlos. Wandstreifen wiederholen sich entlang der Wand und werden an Ecken auf Gehrung geschnitten. Türblätter für Foundry übernehmen den Stil.
 
-Der Stil-Prompt beschreibt nur Material, Farbe und Zeichenweise. Ein Referenzbild hilft, spätere Bögen im selben Look zu halten. Stile und Bilder gehen mit durch den Geräte-Sync, die Auswahl des Stils bleibt je Gerät. Die Wälder, Berge, Straßen und Küstenlinien der Regionalkarten sowie Geheimtüren haben keine Stile. Kartendateien enthalten keine Stilbilder.
+Der Stil-Prompt beschreibt nur Material, Farbe und Zeichenweise. Stile und Bilder gehen mit durch den Geräte-Sync, die Auswahl des Stils bleibt je Gerät. Die Wälder, Berge, Straßen und Küstenlinien der Regionalkarten sowie Geheimtüren haben keine Stile. Kartendateien enthalten keine Stilbilder.
 
 Die *Farbstimmung* unter *Ansicht* (Pergament, Mondnacht, Düster) färbt dagegen eine einzelne Karte ein.
 

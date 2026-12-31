@@ -25,8 +25,11 @@ import { openSize, sizeText } from "./sizeui";
 import { openThemes, themeName } from "./themes";
 import { h, icon, segmented, toast } from "./ui";
 
-const TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Boden"], ["wall", "Wand & Tür"], ["library", "Elemente"], ["light", "Licht"], ["layers", "Ansicht"]];
-const REGION_TOOLS: [Tool, string][] = [["select", "Auswahl"], ["ground", "Gelände"], ["route", "Wege"], ["library", "Orte"], ["names", "Namen"], ["measure", "Messen"], ["layers", "Ansicht"]];
+/** Boden, Wände und Türen teilen sich auf Battlemaps ein Werkzeug. */
+const ROOM = [["ground", "Boden"], ["wall", "Wände"], ["door", "Türen"]] as [RoomTool, string][];
+type RoomTool = "ground" | "wall" | "door"; type Menu = Tool | "room";
+const TOOLS: [Menu, string][] = [["select", "Auswahl"], ["room", "Räume"], ["library", "Elemente"], ["light", "Licht"], ["layers", "Ansicht"]];
+const REGION_TOOLS: [Menu, string][] = [["select", "Auswahl"], ["ground", "Gelände"], ["route", "Wege"], ["library", "Orte"], ["names", "Namen"], ["measure", "Messen"], ["layers", "Ansicht"]];
 const DOORS: [DoorKind, string][] = [["door", "Tür"], ["double", "Doppeltür"], ["secret", "Geheimtür"], ["grate", "Gitter"], ["window", "Fenster"], ["arch", "Durchgang"]];
 
 const RIVERS: [string, string][] = [["1", "Bach"], ["2", "Fluss"], ["4", "Strom"]];
@@ -58,7 +61,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const set: Settings = { tool: "select", multi: false, glow: true, paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, route: "river", river: 2, trip: { id: "foot", hours: {}, tireless: false }, text: "t-land", name: "", wallLow: false, light: "torch", lightView: true, door: "door", stamp: null, snap: doc.grid.kind !== "none" };
   const region = !!doc.region; if (region) { set.snap = false; set.brush = 3; }
   const lib: Filter = { floors: false, region, view: `cat:${pre.cat}`, query: "", tag: "" }, floor: Filter = { floors: true, region, view: "alle", query: "", tag: "" };
-  let saveTimer = 0, dirty = false, stacking = false, lastWall: "wall" | "door" = "wall";
+  let saveTimer = 0, dirty = false, stacking = false, lastRoom: RoomTool = ["wild", "camp"].includes(pre.id) ? "ground" : "wall";
 
   const canvas = h("canvas", { id: "map", tabIndex: 0, "aria-label": "Karte" });
   const panel = h("section", { class: "panel", "aria-label": "Werkzeugoptionen" });
@@ -95,9 +98,9 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   dirty = true; saveTimer = window.setTimeout(save, 600);
   void navigator.storage?.persist?.();
 
-  function pickTool(t: Tool, keep = false) {
-    // Wände und Türen teilen sich ein Werkzeug, das sich den letzten Stand merkt
-    if (t === "wall") t = lastWall;
+  function pickTool(to: Menu, keep = false) {
+    // „Räume“ merkt sich, woran zuletzt gearbeitet wurde
+    const t = to === "room" ? lastRoom : to;
     set.tool = t; if (t !== "library") set.stamp = null; if (t !== "select") set.multi = false;
     if (!keep && t !== "select" && t !== "layers") ed.sel = null;
     refresh(); panelView(); panel.scrollTo(0, 0); ed.draw();
@@ -105,7 +108,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
 
   function refresh() {
     undo.disabled = !ed.canUndo; redo.disabled = !ed.canRedo;
-    tools.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === (set.tool === "door" ? "wall" : set.tool))));
+    tools.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === (!region && ROOM.some(([k]) => k === set.tool) ? "room" : set.tool))));
     drawActions(); if (set.tool === "layers" || set.tool === "measure") panelView();
   }
 
@@ -173,6 +176,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     if (set.tool === "select") kids.push(h("p", { class: "hint" }, (region ? "Tippe einen Ort, einen Namen oder einen Weg an." : "Tippe ein Element, eine Wand oder eine Tür an.") + " Mit zwei Fingern verschiebst und zoomst Du. Doppeltipp auf ein Element einer Gruppe bearbeitet es einzeln. Kurz mit zwei Fingern tippen macht den letzten Schritt rückgängig."),
       h("div", { class: "opts" }, segmented("Auswählen", [["one", "Einzeln"], ["many", "Mehrere"]], set.multi ? "many" : "one", (v) => { set.multi = v === "many"; repaint(); }), snapBox()),
       set.multi && h("p", { class: "hint" }, "Tippe Elemente nacheinander an oder zieh auf freier Fläche einen Rahmen. Danach kannst Du sie gruppieren."));
+    if (!region && ROOM.some(([k]) => k === set.tool)) kids.push(segmented("Räume", ROOM, set.tool as RoomTool, (v) => { lastRoom = v; pickTool("room"); }));
     if (set.tool === "ground") {
       const modes: [Settings["groundMode"], string][] = [["brush", "Pinsel"], ["cells", "Felder"]]; if (!ed.doc.grid.kind.startsWith("hex")) modes.push(["rect", "Rechteck"]);
       kids.push(h("div", { class: "opts" }, segmented("Zeichenart", modes, set.groundMode, (v) => { set.groundMode = v; repaint(); }),
@@ -180,11 +184,10 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
         set.groundMode === "rect" && snapBox()));
       if (!region) kids.push(bar(floor, "Böden suchen"));
       const pick = (id: Paint, label: string, pic: Node) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.paint === id), onclick: () => { set.paint = id; repaint(); } }, pic, label, id !== "erase" && lacking(floorPart(id)) && lackMark());
-      kids.push(h("p", { class: "hint" }, region ? "Küsten, Bäume und Berge entstehen beim Malen von selbst." : "Doppeltipp in einen Raum füllt ihn ganz mit dem gewählten Boden."));
+      if (region) kids.push(h("p", { class: "hint" }, "Küsten, Bäume und Berge entstehen beim Malen von selbst."));
       const sample = region ? landSample : swatch;
-      kids.push(tiles(...(region ? REGION_TERRAINS.map((t) => pick(t.id, t.name, sample(t.id))) : []), pick("erase", `Radierer (${terrain(ed.doc.base).name})`, sample(ed.doc.base)), ...(region ? [] : [...floorTiles(pick), addFloor()])));
+      kids.push(tiles(...(region ? REGION_TERRAINS.map((t) => pick(t.id, t.name, sample(t.id))) : []), pick("erase", `Radierer (${terrain(ed.doc.base).name})`, sample(ed.doc.base)), ...(region ? [] : [...floorTiles(pick), addFloor(), h("p", { class: "hint" }, "Doppeltipp in einen Raum füllt ihn ganz mit dem gewählten Boden.")])));
     }
-    if (set.tool === "wall" || set.tool === "door") kids.push(segmented("Wand oder Tür", [["wall", "Wände"], ["door", "Türen und Fenster"]], set.tool, (v) => { lastWall = v; pickTool("wall"); }));
     if (set.tool === "wall") {
       kids.push(h("div", { class: "opts" }, segmented("Zeichenart", [["room", "Raum"], ["line", "Linie"], ["free", "Freihand"]], set.wallMode, (v) => { set.wallMode = v; repaint(); }), segmented("Höhe", HEIGHTS, set.wallLow ? "low" : "full", (v) => { set.wallLow = v === "low"; repaint(); }), snapBox(),
         set.wallMode !== "line" && h("label", { class: "pick" }, h("span", null, "Boden"), h("select", { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; set.roomFloor = (v || null) as TerrainId | null; } }, h("option", { value: "", selected: !set.roomFloor }, "nicht füllen"), allFloors().map((t) => h("option", { value: t.id, selected: t.id === set.roomFloor }, t.name))))));

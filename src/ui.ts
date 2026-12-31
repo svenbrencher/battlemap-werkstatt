@@ -14,6 +14,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<s
 
 const I: Record<string, string> = {
   select: "M5 3l14 8-6 1.6L10 19z", ground: "M3 17c3-3 5 2 9-1s5 1 9-2M3 12c3-3 5 2 9-1s5 1 9-2M14 3l4 4-5 3-2-2z",
+  room: "M4 4h16v16h-6M10 20H4zM4 11h7M11 4v3M11 10v1M14 20a4 4 0 00-4-4",
   wall: "M3 5h18v14H3zM3 12h18M9 5v7M15 12v7", door: "M6 21V4h12v17M3 21h18M14.5 12.5v.5", library: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7",
   layers: "M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5", undo: "M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3", redo: "M16 5l5 5-5 5M21 10H10a6 6 0 000 12h3",
   back: "M15 4l-8 8 8 8", export: "M12 15V3M7 8l5-5 5 5M4 14v6h16v-6", fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",

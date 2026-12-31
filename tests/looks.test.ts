@@ -30,8 +30,8 @@ suite("Bögen", () => {
     const u = usedParts(m); expect(u).toEqual(expect.arrayContaining([`b-${m.base}`, "m-wood", "d-door", "d-frame"])); expect(u).not.toContain("d-secret");
   });
   it("ein Prompt gilt für alle Bögen", () => {
-    const t = commonPrompt("Aquarell", { regional: false, ref: true, surfaces: true }); expect(t).toContain("Stil: Aquarell"); expect(t).toContain("letzte angehängte Bild"); expect(t).toContain("Bodenmuster"); expect(t).toContain("senkrecht von oben");
-    const r = commonPrompt("x", { regional: true, ref: false, surfaces: false }); expect(r).toContain("Vorderansicht"); expect(r).not.toContain("Bodenmuster");
+    const t = commonPrompt("Aquarell", { regional: false, surfaces: true }); expect(t).toContain("Stil: Aquarell"); expect(t).not.toContain("Stilvorlage"); expect(t).toContain("Bodenmuster"); expect(t).toContain("senkrecht von oben");
+    const r = commonPrompt("x", { regional: true, surfaces: false }); expect(r).toContain("Vorderansicht"); expect(r).not.toContain("Bodenmuster");
   });
 });
 

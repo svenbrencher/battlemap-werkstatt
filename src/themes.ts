@@ -17,7 +17,7 @@ export const THEMES: Theme[] = [
   { id: "halfling", name: "Halblinge", hint: "Pergament und Wein", light: true, c: { table: "#dccdb0", deep: "#efe4cd", panel: "#f4ebd9", raise: "#e5d5b7", line: "#b79f78", ink: "#fdf9ef", text: "#33241c", soft: "#5f4b3d", accent: "#86223a", on: "#ffffff" }, bar: ["#6a1e30", "#fff8ec", "#ffdca8"] },
   { id: "tiefling", name: "Tieflinge", hint: "Glut und dunkler Samt", c: { table: "#4a2a38", deep: "#331b27", panel: "#2a1520", raise: "#522f40", line: "#7b4b60", ink: "#1c0d15", text: "#f7ecef", soft: "#d3b3bf", accent: "#ff9d9d", on: "#35101a" } },
   { id: "drow", name: "Drow", hint: "Unterreich und Silberflieder", c: { table: "#2c2d55", deep: "#1f2040", panel: "#191a35", raise: "#34366a", line: "#545691", ink: "#101126", text: "#eeeefa", soft: "#b7b8dc", accent: "#c9b8ff", on: "#1d1540" } },
-  { id: "gnome", name: "Gnome", hint: "Petrol und Messing, wie bisher", c: { table: "#24424a", deep: "#1b363e", panel: "#17303a", raise: "#2c4f58", line: "#41656d", ink: "#12292f", text: "#edf3f0", soft: "#b5cbc9", accent: "#ffd15c", on: "#12292f" } },
+  { id: "gnome", name: "Gnome", hint: "Petrol und Messing", c: { table: "#24424a", deep: "#1b363e", panel: "#17303a", raise: "#2c4f58", line: "#41656d", ink: "#12292f", text: "#edf3f0", soft: "#b5cbc9", accent: "#ffd15c", on: "#12292f" } },
 ];
 const KEY = "battlemap-theme", bright = () => matchMedia("(prefers-color-scheme: light)");
 let choice = "dwarf"; try { choice = localStorage.getItem(KEY) ?? choice; } catch { /* ohne Speicher gilt der Standard */ }
