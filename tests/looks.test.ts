@@ -1,11 +1,11 @@
 import { describe as suite, expect, it } from "vitest";
-import { allParts, EDGE, kindOf, LAP, SPAN, usedParts } from "../src/parts";
-import { createMap, PRESETS } from "../src/presets";
-import { plan } from "../src/github";
-import { everything, gridFor, harden, likeness, makeSheets, parseLook, styleable, TEST_SHEET } from "../src/looks";
-import { commonPrompt } from "../src/prompts";
-import { PROPS } from "../src/props";
-import { cells, cleanRim, clip, cutout, findBackdrop, seamless, segment, tileRect, type Pixels } from "../src/slice";
+import { allParts, EDGE, kindOf, LAP, SPAN, usedParts } from "../src/battlemaps/parts";
+import { createMap, PRESETS } from "../src/battlemaps/presets";
+import { plan } from "../src/battlemaps/github";
+import { everything, gridFor, harden, likeness, makeSheets, parseLook, styleable, TEST_SHEET } from "../src/battlemaps/looks";
+import { commonPrompt } from "../src/battlemaps/prompts";
+import { PROPS } from "../src/battlemaps/props";
+import { cells, cleanRim, clip, cutout, findBackdrop, seamless, segment, tileRect, type Pixels } from "../src/battlemaps/slice";
 
 const canvas = (w: number, h: number, c: number[]): Pixels => { const data = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < data.length; i += 4) data.set([...c, 255], i); return { w, h, data }; };
 const rect = (p: Pixels, x0: number, y0: number, w: number, h: number, c: number[]) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) p.data.set([...c, 255], (y * p.w + x) * 4); };

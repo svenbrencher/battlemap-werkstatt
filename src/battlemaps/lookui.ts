@@ -1,4 +1,4 @@
-import { tr } from "./i18n";
+import { tr } from "../shared/i18n";
 import { ownCats } from "./assets";
 import { active, countOf, cropped, drawSheet, dropLook, dropSkins, extent, hasSkin, isRegional, isTemplate, everything, knownSheets, likeness, look, looks, makeSheets, newLook, rememberSheets, sameSheet, saveLooks, setActive, SHEET_H, SHEET_W, skinKey, styleable, join, total, type Look, type Sheet, type Skin } from "./looks";
 import { allParts, EDGE, kindOf, LAP, part, SPAN, usedParts } from "./parts";
@@ -9,7 +9,7 @@ import { cells, cleanRim, clip, cutout, findBackdrop, seamless, segment, tileRec
 import { skinsOf } from "./store";
 import { syncSoon } from "./sync";
 import type { MapDoc } from "./types";
-import { deliver, dialog, h, icon, segmented, slug, toast } from "./ui";
+import { deliver, dialog, h, icon, segmented, slug, toast } from "../shared/ui";
 
 /* Fenster rund um die Stile: wählen, Bögen ausgeben, Ergebnisse einlesen, bearbeiten. */
 

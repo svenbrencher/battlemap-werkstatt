@@ -13,7 +13,7 @@ export const IGNORE = /^(Space|Backspace|Delete|Escape|Home|End|PageUp|PageDown|
 
 export function collect(dir = "src") {
   const out = new Map();
-  for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts") && !SKIP_FILES.has(x))) {
+  for (const f of readdirSync(dir, { recursive: true }).map(String).filter((x) => x.endsWith(".ts") && !SKIP_FILES.has(x.split("/").pop()))) {
     const add = (s) => { const k = s.trim(); if (looksGerman(k) && !IGNORE.test(k) && !out.has(k)) out.set(k, f); };
     const visit = (n) => {
       if (Array.isArray(n)) { n.forEach(visit); return; }

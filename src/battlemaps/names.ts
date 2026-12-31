@@ -1,4 +1,4 @@
-import { language } from "./i18n";
+import { language } from "../shared/i18n";
 
 /** Namen würfeln. Diese Bausteine stehen absichtlich nicht in der Sprachdatei. */
 const NAMES: Record<string, [string[], string[]]> = {

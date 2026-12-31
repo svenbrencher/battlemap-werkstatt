@@ -1,4 +1,4 @@
-import { tr } from "./i18n";
+import { tr } from "../shared/i18n";
 import { gridFor, worldSize } from "./grid";
 import { prop, type Category } from "./props";
 import { smooth } from "./region";

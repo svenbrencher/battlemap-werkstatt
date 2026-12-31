@@ -1,1 +1,24 @@
-{ "name": "Battlemap-Werkstatt", "short_name": "Battlemaps", "lang": "de", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#1f2124", "theme_color": "#1f2124", "icons": [{ "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }, { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }] }
+{
+  "name": "D&D-Werkstatt",
+  "short_name": "D&D-Werkstatt",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1f2124",
+  "theme_color": "#1f2124",
+  "icons": [
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ],
+  "id": "/dnd-werkstatt/"
+}

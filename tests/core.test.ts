@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { foundryScene, foundryWalls } from "../src/foundry";
-import { cellAt, cellCenter, gridFor, worldSize } from "../src/grid";
-import type { Door, MapDoc, Wall } from "../src/types";
-import { doorPose, wallRuns } from "../src/walls";
+import { foundryScene, foundryWalls } from "../src/battlemaps/foundry";
+import { cellAt, cellCenter, gridFor, worldSize } from "../src/battlemaps/grid";
+import type { Door, MapDoc, Wall } from "../src/battlemaps/types";
+import { doorPose, wallRuns } from "../src/battlemaps/walls";
 
 const room = (id: string, x: number, y: number, w: number, h: number): Wall => ({ id, closed: true, style: "stone", pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]] });
 const door = (o: Partial<Door>): Door => ({ id: "d", wall: "a", seg: 1, pos: 1.5, len: 1, kind: "door", open: false, ...o });

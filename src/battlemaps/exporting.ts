@@ -1,4 +1,4 @@
-import { dec, tr } from "./i18n";
+import { dec, tr } from "../shared/i18n";
 import { bundle } from "./assets";
 import { foundryScene, type TileSpec } from "./foundry";
 import { worldSize } from "./grid";
@@ -11,7 +11,7 @@ import { moves, renderLeaf, renderMap, renderProp } from "./render";
 import { clock, filterOf, sunTag } from "./sun";
 import { layersOf, layerState, type Door, type Item, type MapDoc } from "./types";
 import { doorPose } from "./walls";
-import { deliver, dialog, h, segmented, slug, toast } from "./ui";
+import { deliver, dialog, h, segmented, slug, toast } from "../shared/ui";
 
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes("Mac") && navigator.maxTouchPoints > 1);
 /** Safari auf iPhone und iPad verweigert größere Zeichenflächen als 16,7 Megapixel. */

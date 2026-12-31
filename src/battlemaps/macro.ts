@@ -1,4 +1,4 @@
-import { tr } from "./i18n";
+import { tr } from "../shared/i18n";
 
 /**
  * Läuft in Foundry, nicht in der Werkstatt. Lädt alle Bilder eines Pakets hoch und legt die Szene an.

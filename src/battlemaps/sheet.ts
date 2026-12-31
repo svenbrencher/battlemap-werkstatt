@@ -1,4 +1,4 @@
-import { german, tr } from "./i18n";
+import { german, tr } from "../shared/i18n";
 import { assets, layerFor, removeAsset, saveAssets, type Asset } from "./assets";
 import { catSelect, splitTags, usedOn } from "./library";
 import { CATEGORIES, PROPS, type Category } from "./props";
@@ -6,7 +6,7 @@ import { sheetPrompt, THEMES } from "./prompts";
 import { castOf, cutout, extract, findBackdrop, segment, uncast, type Backdrop, type Edits, type Part, type Line, type Pixels, type Segments } from "./slice";
 import { isOwnFloor } from "./textures";
 import { uid } from "./types";
-import { deliver, dialog, h, icon, segmented, slug, toast } from "./ui";
+import { deliver, dialog, h, icon, segmented, slug, toast } from "../shared/ui";
 
 /** Größere Vorlagen verkleinern: iPhone und iPad haben für Bilddaten wenig Spielraum. */
 const MAX_AREA = 6_000_000, MAX_SPRITE = 640;

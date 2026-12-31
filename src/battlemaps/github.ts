@@ -1,4 +1,4 @@
-import { locale } from "./i18n";
+import { locale } from "../shared/i18n";
 import { uid, type MapDoc } from "./types";
 
 /*

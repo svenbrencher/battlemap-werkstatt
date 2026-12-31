@@ -1,4 +1,4 @@
-import { dec, tr } from "./i18n";
+import { dec, tr } from "../shared/i18n";
 import { boxOf, canDrop, circle, dropPoint, flatten, reshape, splitWall, within } from "./shape";
 import { filterOf } from "./sun";
 import { cellAt, snapItem, snapVertex, worldSize } from "./grid";

@@ -1,6 +1,6 @@
-import { language, locale, raw, tr } from "./i18n";
-import { openLanguages } from "./langui";
-import { openThemes } from "./themes";
+import { language, locale, raw, tr } from "../shared/i18n";
+import { openLanguages } from "../shared/langui";
+import { openThemes } from "../shared/themes";
 import { parseAssets, saveAssets } from "./assets";
 import { active, lookTag } from "./looks";
 import { openLooks } from "./lookui";
@@ -9,7 +9,7 @@ import { renderMap } from "./render";
 import { deleteMap, getMap, listMaps, parseMap, saveMap, type Saved } from "./store";
 import { syncButton } from "./sync";
 import type { GridKind, MapDoc } from "./types";
-import { dialog, h, icon, toast } from "./ui";
+import { dialog, h, icon, toast } from "../shared/ui";
 
 const thumbs = new Map<string, HTMLCanvasElement>();
 const choice = { preset: "dungeon", grid: "square" as GridKind, size: "m", w: 32, h: 22, filled: true };
@@ -117,7 +117,7 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
   const lang = h("button", { type: "button", class: "withicon", "aria-label": `Sprache: ${language().name}`, onclick: () => openLanguages() }, icon("globe"), raw(language().name));
 
   root.replaceChildren(h("main", { class: "start" },
-    h("header", null, h("h1", null, "Battlemap-Werkstatt"), h("div", { class: "row" }, sync.el, style, looks, lang, h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen")), pick),
+    h("header", null, h("div", null, h("a", { class: "home", href: "../" }, icon("back"), "D&D-Werkstatt"), h("h1", null, "Battlemap-Werkstatt")), h("div", { class: "row" }, sync.el, style, looks, lang, h("button", { type: "button", onclick: () => pick.click() }, "Datei öffnen")), pick),
     saved, h("section", null, h("h2", null, "Neue Karte"), h("div", { class: "bench" }, sheets, form))));
   return () => { alive = false; sync.stop(); removeEventListener("sync-data", refresh); removeEventListener("look", restyle); };
 }

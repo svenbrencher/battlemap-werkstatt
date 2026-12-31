@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error reines Skript ohne Typen
 import { collect } from "../tools/texts.mjs";
-import { addLanguage, german, languageFile, languages, readLanguage, tr } from "../src/i18n";
-import english from "../src/lang/en.json";
+import { addLanguage, german, languageFile, languages, readLanguage, tr } from "../src/shared/i18n";
+import english from "../src/shared/lang/en.json";
 
 const en = english as Record<string, string>, holes = (s: string) => [...new Set(s.match(/\{\d+\}/g) ?? [])].sort().join();
 const store = new Map<string, string>();

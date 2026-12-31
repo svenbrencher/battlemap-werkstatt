@@ -1,4 +1,4 @@
-import { tr } from "./i18n";
+import { tr } from "../shared/i18n";
 
 /** Themen als Starthilfe. Neun Objekte, benannt nach ihrer Oberseite: So hielten Bildmodelle Draufsicht und Abstand am besten ein.
  * Reihenfolge = Leserichtung im Bild, so ordnet der Import die Namen zu. */

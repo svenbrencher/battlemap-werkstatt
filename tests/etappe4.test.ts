@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { foundryScene, foundryTiles, foundryWalls } from "../src/foundry";
-import { blockers, lightFor, makeLight, offWall, visible } from "../src/lights";
-import { MACRO } from "../src/macro";
-import { area, contains, roomAt } from "../src/rooms";
-import type { Door, MapDoc, Pt, Wall } from "../src/types";
+import { foundryScene, foundryTiles, foundryWalls } from "../src/battlemaps/foundry";
+import { blockers, lightFor, makeLight, offWall, visible } from "../src/battlemaps/lights";
+import { MACRO } from "../src/battlemaps/macro";
+import { area, contains, roomAt } from "../src/battlemaps/rooms";
+import type { Door, MapDoc, Pt, Wall } from "../src/battlemaps/types";
 
 const room = (id: string, x: number, y: number, w: number, h: number, o: Partial<Wall> = {}): Wall => ({ id, closed: true, style: "stone", pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], ...o });
 const line = (id: string, ...pts: Pt[]): Wall => ({ id, closed: false, style: "stone", pts });

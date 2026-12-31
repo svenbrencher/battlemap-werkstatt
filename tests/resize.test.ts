@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
-import { cellCenter } from "../src/grid";
-import { createMap, PRESETS } from "../src/presets";
-import { resized, shiftOf, stepOf } from "../src/resize";
-import { THEMES } from "../src/themes";
-import type { MapDoc } from "../src/types";
+import { cellCenter } from "../src/battlemaps/grid";
+import { createMap, PRESETS } from "../src/battlemaps/presets";
+import { resized, shiftOf, stepOf } from "../src/battlemaps/resize";
+import { THEMES } from "../src/shared/themes";
+import type { MapDoc } from "../src/battlemaps/types";
 
 const lum = (c: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };

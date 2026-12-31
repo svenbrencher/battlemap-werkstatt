@@ -1,7 +1,7 @@
 import { saveAssets, type Asset } from "./assets";
 import { catSelect, splitTags } from "./library";
 import { uid } from "./types";
-import { dialog, h, icon, toast } from "./ui";
+import { dialog, h, icon, toast } from "../shared/ui";
 
 /** Größere Kacheln verkleinern: Mehr als 1024 Pixel sieht man auf der Karte nicht, der Sync wird aber langsam. */
 const MAX = 1024;

@@ -1,9 +1,9 @@
-import { tr } from "./i18n";
+import { tr } from "../shared/i18n";
 import { worldSize } from "./grid";
 import { renderMap } from "./render";
 import { gridAfter, MAX, MIN, resized, shiftOf, stepOf, type Edges } from "./resize";
 import type { MapDoc } from "./types";
-import { dialog, h, icon } from "./ui";
+import { dialog, h, icon } from "../shared/ui";
 
 const SIDES: [keyof Edges, string][] = [["top", "oben"], ["left", "links"], ["right", "rechts"], ["bottom", "unten"]];
 /** Beschreibt die Größe so, wie das Raster zählt. */

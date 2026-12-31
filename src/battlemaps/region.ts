@@ -1,4 +1,4 @@
-import { dec, tr } from "./i18n";
+import { dec, tr } from "../shared/i18n";
 import { cellAt, cellPoly, worldSize } from "./grid";
 import { noise, rng } from "./noise";
 import { blendInto, SOFT } from "./blend";

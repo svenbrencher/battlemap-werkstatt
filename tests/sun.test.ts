@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
-import { createMap, PRESETS } from "../src/presets";
-import { parseMap } from "../src/store";
-import { byTime, castOf, clock, compass, filterOf, lightOf, NEUTRAL, parseSun, sunTag } from "../src/sun";
+import { createMap, PRESETS } from "../src/battlemaps/presets";
+import { parseMap } from "../src/battlemaps/store";
+import { byTime, castOf, clock, compass, filterOf, lightOf, NEUTRAL, parseSun, sunTag } from "../src/battlemaps/sun";
 
 it("ohne Tageszeit bleibt alles wie bisher, zur Vorgabezeit fast genauso", () => {
   expect(filterOf({})).toBeNull(); expect(sunTag({})).toBe(""); const a = castOf({}), b = castOf({ sun: { t: NEUTRAL } });

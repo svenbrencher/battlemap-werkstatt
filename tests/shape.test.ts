@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { PRESETS, createMap } from "../src/presets";
-import { circle, dropPoint, flatten, reshape, splitWall, within } from "../src/shape";
-import type { Door, MapDoc, Pt, Wall } from "../src/types";
-import { doorPose } from "../src/walls";
+import { PRESETS, createMap } from "../src/battlemaps/presets";
+import { circle, dropPoint, flatten, reshape, splitWall, within } from "../src/battlemaps/shape";
+import type { Door, MapDoc, Pt, Wall } from "../src/battlemaps/types";
+import { doorPose } from "../src/battlemaps/walls";
 
 const box: Pt[] = [[0, 0], [6, 0], [6, 4], [0, 4]];
 const door = (seg: number, pos: number, len = 1): Door => ({ id: `d${seg}`, wall: "w", seg, pos, len, kind: "door", open: false });

@@ -1,4 +1,4 @@
-import { locale, tr } from "./i18n";
+import { locale, tr } from "../shared/i18n";
 import { floorPart } from "./parts";
 import { assets, cleanTag, floorAssets, isFav, layerFor, ownCats, propAssets, recent, removeAsset, saveAssets, sets, type Asset } from "./assets";
 import { active, lacking } from "./looks";
@@ -6,7 +6,7 @@ import { allProps, CATEGORIES, REGION_CATEGORIES } from "./props";
 import { openEdit } from "./sheet";
 import { listMaps } from "./store";
 import { allFloors, FLOOR_CATEGORIES, floorCat } from "./textures";
-import { dialog, h, icon, toast } from "./ui";
+import { dialog, h, icon, toast } from "../shared/ui";
 
 /*
  * Die Bibliothek für Elemente und Böden: Ablagen, Suche, Tags, Sortierung und Aufräumen.

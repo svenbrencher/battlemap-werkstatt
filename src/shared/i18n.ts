@@ -33,7 +33,7 @@ function use() {
   const l = language(), texts: Record<string, string> = l.code === "de" ? {} : Object.fromEntries(Object.entries({ ...(english as Record<string, string>), ...l.texts }).filter(([k, v]) => good(k, v)));
   exact = new Map(Object.entries(texts)); patterns = compile(texts); back = new Map([...exact].map(([k, v]) => [v, k])); seen.clear(); missing.clear();
   try { point = (1.5).toLocaleString(l.code)[1]; } catch { point = "."; }
-  if (typeof document !== "undefined" && document.documentElement) { document.documentElement.lang = l.code; document.title = tr("Battlemap-Werkstatt"); }
+  if (typeof document !== "undefined" && document.documentElement) document.documentElement.lang = l.code;
 }
 
 /** Übersetzt einen fertigen Text. Eingesetzte Teile, die selbst Wörter der App sind, werden mit übersetzt. */

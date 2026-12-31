@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { parseAssets } from "../src/assets";
-import { restack, settle } from "../src/editor";
-import { seam } from "../src/floors";
-import { foundryWalls } from "../src/foundry";
-import { find, tagsOf, views, type Filter } from "../src/library";
-import { autoGlow } from "../src/lights";
-import { createMap, PRESETS } from "../src/presets";
-import { prop, PROPS } from "../src/props";
-import { parseMap } from "../src/store";
-import { layerOf, layersOf, layerState, type Door, type Item, type Light, type MapDoc, type Wall } from "../src/types";
+import { parseAssets } from "../src/battlemaps/assets";
+import { restack, settle } from "../src/battlemaps/editor";
+import { seam } from "../src/battlemaps/floors";
+import { foundryWalls } from "../src/battlemaps/foundry";
+import { find, tagsOf, views, type Filter } from "../src/battlemaps/library";
+import { autoGlow } from "../src/battlemaps/lights";
+import { createMap, PRESETS } from "../src/battlemaps/presets";
+import { prop, PROPS } from "../src/battlemaps/props";
+import { parseMap } from "../src/battlemaps/store";
+import { layerOf, layersOf, layerState, type Door, type Item, type Light, type MapDoc, type Wall } from "../src/battlemaps/types";
 
 const it0 = (id: string, x: number, o: Partial<Item> = {}): Item => ({ id, def: "barrel", layer: "objects", x, y: 5, s: 1, rot: 0, flip: false, ...o });
 const map = (o: Partial<MapDoc> = {}): MapDoc => ({ ...createMap(PRESETS.find((p) => !p.region)!, "square", 20, 20, false), ...o });

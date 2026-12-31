@@ -1,6 +1,6 @@
 import { rollName } from "./names";
-import { dec, language, raw, tr } from "./i18n";
-import { openLanguages } from "./langui";
+import { dec, language, raw, tr } from "../shared/i18n";
+import { openLanguages } from "../shared/langui";
 import { clock, compass, lightOf, NEUTRAL, partOfDay } from "./sun";
 import type { Sun } from "./types";
 import { floorPart } from "./parts";
@@ -26,8 +26,8 @@ import { setLive, syncSoon } from "./sync";
 import { allFloors, isOwnFloor, pattern, REGION_TERRAINS, terrain, texture } from "./textures";
 import { layersOf, layerState, softOf, type CrossKind, type Door, type DoorKind, type Item, type Light, type LightKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { openSize, sizeText } from "./sizeui";
-import { openThemes, themeName } from "./themes";
-import { h, icon, segmented, toast } from "./ui";
+import { openThemes, themeName } from "../shared/themes";
+import { h, icon, segmented, toast } from "../shared/ui";
 
 /** Boden, Wände und Türen teilen sich auf Battlemaps ein Werkzeug. */
 const ROOM = [["ground", "Boden"], ["wall", "Wände"], ["door", "Türen"]] as [RoomTool, string][];

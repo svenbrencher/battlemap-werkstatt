@@ -1,10 +1,26 @@
-# Battlemap-Werkstatt
+# D&D-Werkstatt
 
-Web-App zum Zeichnen von Battlemaps und Dungeons für D&D, gedacht für iPhone, iPad (auch mit Apple Pencil) und Mac. Export für Foundry VTT v14.
+Web-Apps für die Spielleitung bei D&D, gedacht für iPhone, iPad (auch mit Apple Pencil) und Mac.
 
-**Test-URL:** https://svenbrencher.github.io/battlemap-werkstatt/
+**Adresse:** https://svenbrencher.github.io/dnd-werkstatt/
+
+| Werkzeug | Ordner | Zweck |
+|---|---|---|
+| Battlemap-Werkstatt | `battlemaps/` | Dungeons, Schauplätze und Regionalkarten zeichnen, Export für Foundry VTT v14 |
 
 Einmalig nötig: *Settings → Pages → Build and deployment → Source: GitHub Actions*. Danach veröffentlicht jeder Push auf `main` automatisch.
+
+## Aufbau
+
+- `src/shared/`: gemeinsame Grundlage mit Bedienelementen, Themes und Sprachen
+- `src/hub/`: Startseite des Sets
+- `src/battlemaps/`: Battlemap-Werkstatt
+
+Ein neues Werkzeug braucht: `<name>/index.html`, `src/<name>/main.ts` (beginnt mit `startPage()`), einen Eintrag in `vite.config.ts`, in `TOOLS` (`src/hub/main.ts`) und in `PAGES` (`public/sw.js`), dazu `public/<name>/manifest.webmanifest` mit eigener `id`.
+
+Alle Werkzeuge teilen sich den Speicher des Browsers. Schlüssel in `localStorage` und Datenbanken brauchen deshalb je Werkzeug eigene Namen.
+
+# Battlemap-Werkstatt
 
 ## Bedienung
 
@@ -112,28 +128,28 @@ npm run build
 
 | Datei | Inhalt |
 |---|---|
-| `src/types.ts` | Datenmodell einer Karte; Einheit ist ein Rasterfeld |
-| `src/editor.ts` | Kamera, Gesten, Werkzeuge, Verlauf |
-| `src/render.ts` | Untergrund, Wände, Türen, Elemente; gilt für Anzeige und Export |
-| `src/textures.ts`, `src/props.ts` | Bodenbeläge und Bibliothek, vollständig im Code gezeichnet |
-| `src/slice.ts` | Freistellen und Zerlegen von Sprite-Sheets, ohne DOM |
-| `src/sheet.ts`, `src/prompts.ts` | Import-Dialog und Firefly-Prompt |
-| `src/assets.ts`, `src/store.ts` | eigene Elemente, Favoriten, Speicher |
-| `src/library.ts`, `src/floors.ts` | Bibliothek mit Ablagen und Tags, Import von Bodenkacheln |
-| `src/blend.ts` | weiche Übergänge zwischen Böden |
-| `src/presets.ts` | Vorgaben und Beispielkarten |
-| `src/github.ts` | Abgleich mit dem Repo: Vergleich, Konflikte, GitHub-Aufrufe |
-| `src/sync.ts` | Geräte-Sync im Browser: Speicher, Auslöser, Dialog |
-| `src/region.ts`, `src/regionprops.ts` | Regionalkarten: Gelände, Wege, Schrift, Maßstab, Symbole |
-| `src/ways.ts` | Kreuzungen, Brücken und Furten |
-| `src/travel.ts` | Reisearten und Reisezeiten |
-| `src/rooms.ts` | findet den Raum um einen Punkt |
-| `src/themes.ts` | Farben der App |
-| `src/resize.ts`, `src/sizeui.ts` | Kartengröße ändern |
-| `src/sun.ts` | Tageszeit: Farbfilter und Schattenwurf |
-| `src/lights.ts` | Lichtarten, Vorschau der Beleuchtung |
-| `src/foundry.ts`, `src/exporting.ts` | Szenendaten und Foundry-Paket |
-| `src/macro.ts` | Makro, das in Foundry läuft |
+| `src/battlemaps/types.ts` | Datenmodell einer Karte; Einheit ist ein Rasterfeld |
+| `src/battlemaps/editor.ts` | Kamera, Gesten, Werkzeuge, Verlauf |
+| `src/battlemaps/render.ts` | Untergrund, Wände, Türen, Elemente; gilt für Anzeige und Export |
+| `src/battlemaps/textures.ts`, `src/battlemaps/props.ts` | Bodenbeläge und Bibliothek, vollständig im Code gezeichnet |
+| `src/battlemaps/slice.ts` | Freistellen und Zerlegen von Sprite-Sheets, ohne DOM |
+| `src/battlemaps/sheet.ts`, `src/battlemaps/prompts.ts` | Import-Dialog und Firefly-Prompt |
+| `src/battlemaps/assets.ts`, `src/battlemaps/store.ts` | eigene Elemente, Favoriten, Speicher |
+| `src/battlemaps/library.ts`, `src/battlemaps/floors.ts` | Bibliothek mit Ablagen und Tags, Import von Bodenkacheln |
+| `src/battlemaps/blend.ts` | weiche Übergänge zwischen Böden |
+| `src/battlemaps/presets.ts` | Vorgaben und Beispielkarten |
+| `src/battlemaps/github.ts` | Abgleich mit dem Repo: Vergleich, Konflikte, GitHub-Aufrufe |
+| `src/battlemaps/sync.ts` | Geräte-Sync im Browser: Speicher, Auslöser, Dialog |
+| `src/battlemaps/region.ts`, `src/battlemaps/regionprops.ts` | Regionalkarten: Gelände, Wege, Schrift, Maßstab, Symbole |
+| `src/battlemaps/ways.ts` | Kreuzungen, Brücken und Furten |
+| `src/battlemaps/travel.ts` | Reisearten und Reisezeiten |
+| `src/battlemaps/rooms.ts` | findet den Raum um einen Punkt |
+| `src/shared/themes.ts` | Farben der App |
+| `src/battlemaps/resize.ts`, `src/battlemaps/sizeui.ts` | Kartengröße ändern |
+| `src/battlemaps/sun.ts` | Tageszeit: Farbfilter und Schattenwurf |
+| `src/battlemaps/lights.ts` | Lichtarten, Vorschau der Beleuchtung |
+| `src/battlemaps/foundry.ts`, `src/battlemaps/exporting.ts` | Szenendaten und Foundry-Paket |
+| `src/battlemaps/macro.ts` | Makro, das in Foundry läuft |
 
 ## Fahrplan
 
@@ -144,4 +160,4 @@ npm run build
 
 ## Texte und Sprachen im Code
 
-Texte stehen auf Deutsch im Quelltext und sind zugleich der Schlüssel in `src/lang/en.json`. `h()`, `toast()` und Kartenbeschriftungen schlagen sie dort nach, Namen aus Karten gehen als `raw()` unübersetzt hinein. Aus `${n} Elemente` wird der Schlüssel `{0} Elemente`. `npx vitest run` meldet jeden Text, der in `en.json` fehlt. Eine fest eingebaute Sprache braucht eine weitere JSON-Datei in `src/lang/` und einen Eintrag in `BUILTIN` (`src/i18n.ts`).
+Texte stehen auf Deutsch im Quelltext und sind zugleich der Schlüssel in `src/shared/lang/en.json`. `h()`, `toast()` und Kartenbeschriftungen schlagen sie dort nach, Namen aus Karten gehen als `raw()` unübersetzt hinein. Aus `${n} Elemente` wird der Schlüssel `{0} Elemente`. `npx vitest run` meldet jeden Text, der in `en.json` fehlt. Eine fest eingebaute Sprache braucht eine weitere JSON-Datei in `src/shared/lang/` und einen Eintrag in `BUILTIN` (`src/shared/i18n.ts`).

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { connect, gitSha, plan, syncOnce, type Config, type Local, type Memory } from "../src/github";
+import { connect, gitSha, plan, syncOnce, type Config, type Local, type Memory } from "../src/battlemaps/github";
 import { FakeGitHub } from "./fakegithub";
 
 let gh: FakeGitHub;

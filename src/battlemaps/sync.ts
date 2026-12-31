@@ -1,11 +1,11 @@
-import { locale, tr } from "./i18n";
+import { locale, tr } from "../shared/i18n";
 import { dropAsset, parseAssets, saveAssets } from "./assets";
 import { connect, syncOnce, SyncError, type Config, type Local, type Memory } from "./github";
 import { dropLooks, parseLook, refreshLooks, saveLooks } from "./looks";
 import { savedOf } from "./start";
 import { deleteMap, getAsset, getLook, getMap, GONE, goneList, listAssets, listLooks, listMaps, parseMap, saveMap } from "./store";
 import type { MapDoc } from "./types";
-import { dialog, h, toast } from "./ui";
+import { dialog, h, toast } from "../shared/ui";
 
 /** Die gerade geöffnete Karte. Sie wird nur ersetzt, solange niemand daran zeichnet. */
 export interface Live { id: string; save(): Promise<void>; doc(): MapDoc; busy(): boolean; load(d: MapDoc): void }

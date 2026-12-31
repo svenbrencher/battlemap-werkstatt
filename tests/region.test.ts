@@ -1,13 +1,13 @@
-import { rollName } from "../src/names";
+import { rollName } from "../src/battlemaps/names";
 import { describe, expect, it } from "vitest";
-import { foundryScene } from "../src/foundry";
-import { createMap, PRESETS } from "../src/presets";
-import { prop } from "../src/props";
-import { itemSize, lineLength, nearRoute, num, smooth, terrainAt, warp } from "../src/region";
-import { crossings, joinAt, joints } from "../src/ways";
-import { travel, tripOf, TRIPS } from "../src/travel";
-import { parseMap } from "../src/store";
-import type { MapDoc, Route } from "../src/types";
+import { foundryScene } from "../src/battlemaps/foundry";
+import { createMap, PRESETS } from "../src/battlemaps/presets";
+import { prop } from "../src/battlemaps/props";
+import { itemSize, lineLength, nearRoute, num, smooth, terrainAt, warp } from "../src/battlemaps/region";
+import { crossings, joinAt, joints } from "../src/battlemaps/ways";
+import { travel, tripOf, TRIPS } from "../src/battlemaps/travel";
+import { parseMap } from "../src/battlemaps/store";
+import type { MapDoc, Route } from "../src/battlemaps/types";
 
 const regions = PRESETS.filter((p) => p.region);
 const blank = (): MapDoc => createMap(regions[0], "hexR", 24, 16, false);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { THEMES, sheetPrompt } from "../src/prompts";
-import { castOf, cutout, extract, findBackdrop, readingOrder, segment, uncast, type Pixels, type RGB } from "../src/slice";
+import { THEMES, sheetPrompt } from "../src/battlemaps/prompts";
+import { castOf, cutout, extract, findBackdrop, readingOrder, segment, uncast, type Pixels, type RGB } from "../src/battlemaps/slice";
 
 const W = 400, H = 300;
 function image(bg: RGB, shapes: [number, number, number, number, RGB][]): Pixels {

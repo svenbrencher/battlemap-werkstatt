@@ -3,7 +3,7 @@ import { catSelect } from "./library";
 import { readImage, toCanvas } from "./sheet";
 import type { Pixels } from "./slice";
 import { uid } from "./types";
-import { dialog, h, segmented, toast } from "./ui";
+import { dialog, h, segmented, toast } from "../shared/ui";
 
 /** Ein einzelnes Bild, etwa ein transparentes PNG, unverändert als Element auf die Karte setzen. */
 

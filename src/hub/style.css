@@ -1,0 +1,5 @@
+.shelf { display: grid; gap: 34px 30px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.tool { display: grid; gap: 14px; align-content: start; max-width: 620px; color: inherit; text-decoration: none; }
+.tool img { display: block; width: 100%; height: auto; box-shadow: 4px 6px 0 rgb(var(--shade) / .4); transition: transform .22s ease-out, box-shadow .22s ease-out; }
+.tool:is(:hover, :focus-visible) img { transform: translateY(-3px); box-shadow: 0 0 0 4px var(--accent), 8px 13px 0 4px rgb(var(--shade) / .45); }
+.tool > span { display: grid; gap: 4px; } .tool strong { font: 500 34px/1.05 "Grenze Gotisch Variable", serif; } .tool span span { color: var(--soft); max-width: 46ch; }
