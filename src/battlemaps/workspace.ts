@@ -140,7 +140,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     if (s.type === "items") {
       const l = ed.chosen, w = ed.chosenWalls, one = !w.length && !!l[0]?.g && l.every((i) => i.g === l[0].g);
       kids.push(h("strong", null, one ? `Gruppe (${l.length})` : w.length ? `${l.length + w.length} Teile` : `${l.length} Elemente`));
-      if (ed.canGround) { const q = b("ground", "Boden mitnehmen", () => ed.takeGround(!s.ground)); q.setAttribute("aria-pressed", String(!!s.ground)); kids.push(q); }
+      if (ed.canGround) { const q = b(s.ground ? "flooron" : "flooroff", "Boden mitnehmen", () => ed.takeGround(!s.ground)); q.classList.add("line"); q.setAttribute("aria-pressed", String(!!s.ground)); kids.push(q); }
       if (!w.length) kids.push(one ? b("ungroup", "Gruppe auflösen", () => ed.ungroup()) : b("group", "Gruppieren", () => ed.group()));
       if (!region) kids.push(b("rotate", "Um 45 Grad drehen", () => ed.turn()));
       kids.push(...(w.length ? [] : [stack()]), lock(), b("copy", "Duplizieren", () => ed.duplicate()), b("save", "Als Vorlage sichern", keepTemplate));

@@ -74,7 +74,7 @@ input[type=color] { width: 44px; height: 40px; padding: 4px; }
 }
 @media (min-width: 720px) and (max-height: 480px) and (orientation: landscape) { .work { grid-template-columns: calc(66px + env(safe-area-inset-left)) 236px minmax(0, 1fr); } .tools button { min-height: 46px; font-size: 13px; gap: 0; } .tools svg { width: 19px; height: 19px; } }
 
-.actions [aria-pressed=true] svg { fill: var(--accent); color: var(--accent); }
+.actions [aria-pressed=true] svg { fill: var(--accent); color: var(--accent); } .actions .line[aria-pressed=true] svg { fill: none; }
 .add { color: var(--accent); align-content: center; min-height: 84px; }
 .styles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .styles button { background: var(--ink); padding: 0 8px; } .styles [aria-pressed=true] { background: var(--raise); color: var(--accent); font-weight: 700; }
 @media (min-width: 720px) and (orientation: landscape) { .tiles > .hint { grid-column: 1 / -1; } }
