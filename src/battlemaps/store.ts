@@ -3,6 +3,7 @@ import { parseSun } from "./sun";
 import type { Asset } from "./assets";
 import type { Template } from "./templates";
 import type { LookRecord } from "./looks";
+import { readLevels } from "./levels";
 import { isOwn, PROPS } from "./props";
 import { isTerrain } from "./textures";
 import { LIGHT_KINDS, CROSS_KINDS, ROUTE_KINDS, WALL_STYLES, type MapDoc } from "./types";
@@ -73,10 +74,13 @@ export function parseMap(text: string): MapDoc {
   const bad = () => new Error("Das ist keine Kartendatei aus der Battlemap-Werkstatt.");
   let d: MapDoc;
   try { d = JSON.parse(text); } catch { throw bad(); }
+  if (d?.grid && Number(d.version) > 1) throw new Error("Diese Karte stammt aus einer neueren Fassung der App. Lade die Seite neu und versuche es noch einmal.");
+  const top = inspect(d, bad); try { return readLevels(top, (x) => inspect(x, bad)); } catch { throw bad(); }
+}
+function inspect(d: MapDoc, bad: () => Error): MapDoc {
   const num = (...v: unknown[]) => v.every((x) => typeof x === "number" && Number.isFinite(x));
   const pts = (p: unknown) => Array.isArray(p) && p.length > 0 && p.every((q) => Array.isArray(q) && q.length === 2 && num(...q));
   const t = { has: (x: unknown) => x === "erase" || isTerrain(x) }, defs = new Set(PROPS.map((p) => p.id));
-  if (d?.grid && Number(d.version) > 1) throw new Error("Diese Karte stammt aus einer neueren Fassung der App. Lade die Seite neu und versuche es noch einmal.");
   const ok = d && d.version === 1 && typeof d.id === "string" && typeof d.name === "string" && num(d.updated, d.created)
     && d.grid && ["square", "hexR", "hexQ", "none"].includes(d.grid.kind) && num(d.grid.cols, d.grid.rows) && d.grid.cols >= 1 && d.grid.rows >= 1 && d.grid.cols <= 200 && d.grid.rows <= 200
     && d.base !== ("erase" as string) && t.has(d.base)

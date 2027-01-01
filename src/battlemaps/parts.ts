@@ -1,4 +1,5 @@
 import { drawWalls, glass, leaf, post, WALLS } from "./render";
+import { levelDocs } from "./levels";
 import { prop, type PropDef } from "./props";
 import { allFloors, floorPeriod, isRegionTerrain, rawTile, REGION_TERRAINS, terrain, WALL_FILLS } from "./textures";
 import type { DoorKind, MapDoc, TerrainId, WallStyle } from "./types";
@@ -48,7 +49,8 @@ export function part(id: string): PropDef | undefined {
 export const allParts = (): PropDef[] => [...[...allFloors(), ...REGION_TERRAINS].map((t) => part(floorPart(t.id))!), ...FIXED];
 
 /** Kennungen von allem, was eine Karte an stilfähigen Teilen benutzt. */
-export function usedParts(doc: MapDoc): string[] {
+export const usedParts = (doc: MapDoc): string[] => [...new Set(levelDocs(doc).flatMap(partsOf))];
+function partsOf(doc: MapDoc): string[] {
   const kinds = doc.doors.filter((d) => d.kind !== "secret").map((d) => d.kind);
   return [...new Set([...doc.items.map((i) => i.def), floorPart(doc.base), ...doc.ground.filter((o) => o.t !== "erase").map((o) => floorPart(o.t)), ...doc.walls.map((w) => `m-${w.style}`), ...kinds.filter((k) => k !== "arch").map((k) => `d-${k}`), ...(kinds.length ? ["d-frame"] : [])])];
 }

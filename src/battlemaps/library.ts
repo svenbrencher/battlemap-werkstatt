@@ -1,3 +1,4 @@
+import { levelDocs } from "./levels";
 import { locale, tr } from "../shared/i18n";
 import { floorPart } from "./parts";
 import { assets, cleanTag, floorAssets, isFav, layerFor, ownCats, propAssets, recent, removeAsset, saveAssets, sets, type Asset } from "./assets";
@@ -161,7 +162,7 @@ export function openLibrary(o: Browse) {
 
 export const splitTags = (s: string) => [...new Set(s.split(",").map(cleanTag).filter(Boolean))];
 export async function usedOn(ids: string[]): Promise<string[]> {
-  const s = new Set<string>(ids); return (await listMaps().catch(() => [])).filter((m) => m.doc.items.some((i) => s.has(i.def)) || m.doc.ground.some((g) => s.has(g.t)) || s.has(m.doc.base)).map((m) => `„${m.name}“`)
+  const s = new Set<string>(ids); return (await listMaps().catch(() => [])).filter((m) => levelDocs(m.doc).some((d) => d.items.some((i) => s.has(i.def)) || d.ground.some((g) => s.has(g.t)) || s.has(d.base))).map((m) => `„${m.name}“`)
     .concat([...templates.values()].filter((t) => t.items.some((i) => s.has(i.def)) || t.ground.some((g) => s.has(g.t))).map((t) => `„${t.name}“`));
 }
 function askCat(title: string, value: string, on: (v: string) => void) {

@@ -1,3 +1,4 @@
+import { levelDocs } from "./levels";
 import { CATEGORIES, dropOwn, REGION_CATEGORIES, setOwn, type Category } from "./props";
 import { forgetElement } from "./looks";
 import { dropFloor, FLOOR_CATEGORIES, isOwnFloor, setFloor } from "./textures";
@@ -58,7 +59,7 @@ export function sets(floors = false): { id: string; name: string; list: Asset[] 
 
 /** Kartendatei samt der darin benutzten eigenen Elemente, damit sie auf anderen Geräten vollständig ist. */
 export function bundle(doc: MapDoc): string {
-  const used = [...new Set<string>([...doc.items.map((i) => i.def), doc.base, ...doc.ground.map((o) => o.t)])].map((id) => assets.get(id)).filter(Boolean);
+  const used = [...new Set<string>(levelDocs(doc).flatMap((d) => [...d.items.map((i) => i.def), d.base, ...d.ground.map((o) => o.t)]))].map((id) => assets.get(id)).filter(Boolean);
   return JSON.stringify(used.length ? { ...doc, assets: used } : doc);
 }
 

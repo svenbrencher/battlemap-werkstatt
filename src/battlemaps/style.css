@@ -148,3 +148,16 @@ dialog.library[open] { display: grid; grid-template-rows: auto auto auto minmax(
 @media (min-width: 720px) and (orientation: landscape) { .more { display: none; } .moregroup .rest { display: flex; } .opts.rest { flex-direction: column; align-items: stretch; } .rest .lib { flex: none; } }
 @media (max-width: 480px) { .actions { width: max-content; } .acts { flex-wrap: wrap; } .acts > strong { flex: 1 1 auto; text-align: center; max-width: 100%; } .acts:has(> :nth-child(7)) > :is(strong, input) { flex: 1 1 100%; } }
 .actions.high { bottom: auto; top: 12px; } @media (max-width: 480px) { .acts:has(> .seg) > select { flex: 1 1 28%; } .acts:has(> .seg) > .seg { flex: 1 1 50%; } }
+
+/* ---------- Geschosse ---------- */
+.floors { position: absolute; top: 8px; right: max(8px, env(safe-area-inset-right)); display: grid; justify-items: stretch; background: var(--panel); border-radius: 10px; box-shadow: 0 3px 0 rgb(var(--shade) / .5); max-width: 46%; } .floors[hidden] { display: none; }
+/* Die Leiste der Auswahl weicht manchmal nach oben aus */ @media (max-width: 719px) { .stage:has(.actions.high:not([hidden])) .floors { top: auto; bottom: 8px; } }
+.floors .ico { width: 100%; min-width: 44px; } .floors .here { min-height: 34px; padding: 0 10px; background: none; color: var(--accent); font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.floorlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .floorlist li { display: flex; align-items: center; } .floorlist .ico { flex: none; }
+.floorlist .goto { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; } .floorlist .goto[aria-pressed=true] { color: var(--accent); font-weight: 700; box-shadow: inset 0 0 0 2px var(--accent); }
+.twin { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .twin .withicon { justify-content: center; padding: 0 8px; }
+.targets { display: grid; gap: 6px; } .targets .withicon { justify-content: center; }
+dialog.boards { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--panel); color: var(--text); overflow: hidden; } dialog.boards[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+dialog.boards > * { grid-area: auto; min-width: 0; } .boards .bar { margin: 0; } .boards .bar h2 { flex: 1; margin: 0; padding: 0 8px; font-size: 23px; } .boards .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; user-select: none; -webkit-user-select: none; }
+.boards footer { padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); display: grid; gap: 6px; } .boards footer .opts { flex-direction: row; } .boards footer .main { margin-left: auto; } .boards footer p { margin: 0; }
+@media (max-width: 480px) { .acts { gap: 0; } .acts .ico { min-width: 40px; width: 40px; padding-left: 0; padding-right: 0; } }

@@ -1,12 +1,13 @@
 import type { BackupTool, Prefer } from "../shared/backup";
 import { unmarkGone } from "../shared/sync";
 import { parseAssets, type Asset } from "./assets";
+import { canon } from "./levels";
 import { isSkin, parseLook, type LookRecord } from "./looks";
 import { blankCard, clearAll, listAssets, listLooks, listMaps, listTemplates, parseMap, putAll } from "./store";
 import { parseTemplate, type Template } from "./templates";
 import type { MapDoc } from "./types";
 
-const tryMap = (x: unknown): MapDoc | null => { try { return parseMap(JSON.stringify(x)); } catch { return null; } };
+const tryMap = (x: unknown): MapDoc | null => { try { return canon(parseMap(JSON.stringify(x))); } catch { return null; } };
 const tryAsset = (x: unknown): Asset | null => parseAssets([x])[0] ?? null;
 const clean = <T>(l: unknown, f: (x: unknown) => T | null) => { const all = Array.isArray(l) ? l : [], ok = all.map(f).filter((x): x is T & {} => !!x); return { ok, bad: all.length - ok.length }; };
 

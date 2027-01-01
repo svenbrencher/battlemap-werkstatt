@@ -78,7 +78,7 @@ export function startScreen(root: HTMLElement, open: (d: MapDoc) => void) {
     if (!alive) return;
     saved.hidden = !list.length;
     saved.replaceChildren(h("h2", null, "Weiterzeichnen"), h("div", { class: "strip" }, list.map((m) => h("div", { class: "card" },
-      h("button", { type: "button", class: "openmap", onclick: () => open(m.doc) }, h("img", { src: m.thumb, alt: "", draggable: false }), h("strong", null, raw(m.name)), h("span", null, new Date(m.updated).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))),
+      h("button", { type: "button", class: "openmap", onclick: () => open(m.doc) }, h("img", { src: m.thumb, alt: "", draggable: false }), h("strong", null, raw(m.name)), m.doc.levels ? h("span", null, `${m.doc.levels.length} Geschosse`) : "", h("span", null, new Date(m.updated).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))),
       h("button", { type: "button", class: "ico", "aria-label": `${m.name} löschen`, onclick: () => {
         const d = dialog("Karte löschen", h("p", null, `„${m.name}“ wird von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.`), h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: async () => { await deleteMap(m.id); d.close(); load(); } }, "Karte löschen"), h("button", { type: "button", onclick: () => d.close() }, "Behalten")));
       } }, icon("trash"))))));

@@ -65,6 +65,11 @@ export type MapStyle = "paint" | "parchment" | "moon" | "grim";
 /** Tageszeit in Stunden, 0 bis 24. Alle weiteren Werte ersetzen die Vorgabe der Uhrzeit. */
 export interface Sun { t: number; bright?: number; sat?: number; tint?: string; mix?: number; len?: number; dir?: number }
 
+/** Was zu einem Geschoss gehört. */
+export type LevelBody = Pick<MapDoc, "base" | "ground" | "walls" | "doors" | "items" | "lights" | "dark" | "sun">;
+/** n: Lage im Gebäude, 0 ist das Ausgangsgeschoss. x und y: Platz in der Anordnung nebeneinander. body fehlt beim gezeigten Geschoss. */
+export interface Level { id: string; name?: string; n: number; x: number; y: number; body?: LevelBody }
+
 export interface MapDoc {
   version: 1;
   id: string; name: string; preset: string; created: number; updated: number;
@@ -84,6 +89,9 @@ export interface MapDoc {
   sun?: Sun;
   /** Weiche der Übergänge zwischen Böden, 0 bis 2. Fehlt: Battlemaps 0, Regionalkarten 1. */
   soft?: number;
+  /** Geschosse und das gerade gezeigte. Fehlt bei einfachen Karten. */
+  levels?: Level[];
+  level?: string;
   layers: Record<BaseLayer, LayerState> & Partial<Record<"routes" | "labels", LayerState>>;
 }
 

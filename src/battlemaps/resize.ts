@@ -1,4 +1,5 @@
 import { HEX_LONG, worldSize } from "./grid";
+import { levelDoc, spread } from "./levels";
 import { routeBox } from "./region";
 import { opBox, wallBox, type Box } from "./render";
 import type { Grid, MapDoc, Pt } from "./types";
@@ -14,6 +15,12 @@ export function shiftOf(g: Grid, e: Edges): Pt { const s = HEX_LONG * 0.75; retu
 
 /** Neue Kartengröße. Was danach ganz außerhalb liegt, fällt weg; angeschnittene Wände, Böden und Wege bleiben. */
 export function resized(d: MapDoc, e: Edges): { doc: MapDoc; lost: number } {
+  if (!d.levels) return resizedOne(d, e);
+  // Alle Geschosse wachsen gemeinsam, sonst lägen Treppen nicht mehr übereinander
+  const { levels, ...top } = d, r = resizedOne(top, e); let lost = r.lost;
+  return { doc: spread({ ...r.doc, levels: levels.map((l) => { if (!l.body) return l; const q = resizedOne(levelDoc(d, l.id), e), b = q.doc; lost += q.lost; return { ...l, body: { base: b.base, ground: b.ground, walls: b.walls, doors: b.doors, items: b.items, lights: b.lights, dark: b.dark, sun: b.sun } }; }) }), get lost() { return lost; } };
+}
+function resizedOne(d: MapDoc, e: Edges): { doc: MapDoc; lost: number } {
   const grid = gridAfter(d.grid, e), { w, h } = worldSize(grid), [dx, dy] = shiftOf(d.grid, e), mv = ([x, y]: Pt): Pt => [x + dx, y + dy], still = !dx && !dy;
   const inside = (x: number, y: number) => x > 0 && y > 0 && x < w && y < h, meets = (b: Box) => b[0] < w && b[2] > 0 && b[1] < h && b[3] > 0;
   const items = d.items.map((i) => (still ? i : { ...i, x: i.x + dx, y: i.y + dy })).filter((i) => inside(i.x, i.y)), kept = new Set(items.map((i) => i.id));

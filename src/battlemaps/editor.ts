@@ -9,6 +9,7 @@ import { layerOf, layersOf, layerState, softOf, uid, type CrossKind, type Door, 
 import { isText, itemSize, lineLength, nearRoute, num as len, routeBox, routeLine, smooth, UNIT } from "./region";
 import { drawn, floorOf, kids, merge } from "./bool";
 import { bounds, contentOf, erase, extract, insert, pack, shift, type Parcel, type Shift } from "./parcel";
+import { addLevel, carry, copyInto, current, goTo, levelDoc, near, oneRoom } from "./levels";
 import { isTemplate, templates, type Template } from "./templates";
 import { travel, tripOf, type TripChoice } from "./travel";
 import { crossings, joinAt, type Crossing } from "./ways";
@@ -38,6 +39,8 @@ export interface Settings {
   /** Schriftart und Text, die der nächste Tipp mit dem Namenswerkzeug setzt. */
   text: string; name: string;
   door: DoorKind; stamp: string | null; snap: boolean;
+  /** Räume des Geschosses darunter oder darüber als Vorlage. */
+  peek: "none" | "below" | "above";
 }
 
 type Movable = Item | Wall | Door | Light | Route;
@@ -145,7 +148,7 @@ export class Editor {
   private apply(next: MapDoc) {
     const size = next.grid.cols !== this.doc.grid.cols || next.grid.rows !== this.doc.grid.rows; if (size) this.track = [];
     if (size || (next.soft ?? -1) !== (this.doc.soft ?? -1)) this.chunks.clear();
-    this.invalidate(this.doc, next);
+    if (next.level !== this.doc.level) { this.chunks.clear(); this.leaveLevel(); } else this.invalidate(this.doc, next);
     this.doc = { ...next, updated: Date.now() };
     if (this.sel?.type === "items") {
       const s = this.sel, ids = s.ids!.filter((id) => this.doc.items.some((i) => i.id === id)), walls = (s.walls ?? []).filter((id) => this.doc.walls.some((w) => w.id === id));
@@ -159,12 +162,46 @@ export class Editor {
   patch(p: Partial<MapDoc>) { this.doc = { ...this.doc, ...p, updated: Date.now() }; if (p.soft !== undefined) this.chunks.clear(); this.onChange(); this.onUI(); this.draw(); }
   private step(from: MapDoc[], to: MapDoc[]) {
     const d = from.pop(); if (!d) return; if (this.mixed) this.sel = null; // Der Boden der Auswahl gehört zur anderen Fassung
-    to.push(this.doc); this.apply({ ...d, name: this.doc.name, layers: this.doc.layers, grid: { ...d.grid, show: this.doc.grid.show }, style: this.doc.style, dark: this.doc.dark, sun: this.doc.sun, region: this.doc.region, soft: this.doc.soft });
+    // Gemerkt wird der Stand mit Blick auf das Geschoss, in dem die Änderung liegt. So zeigt auch „Wiederholen“ die richtige Stelle.
+    to.push(d.level && d.levels?.length === this.doc.levels?.length ? goTo(this.doc, d.level) : this.doc); this.apply(carry(d, this.doc));
   }
   /** Läuft gerade eine Geste? */
   get busy() { return this.g.k !== "none" || !!this.live; }
   /** Fassung von einem anderen Gerät übernehmen. Der alte Verlauf passt nicht mehr dazu. */
-  load(d: MapDoc) { this.past = []; this.future = []; this.sel = null; this.lastPlaced = null; this.dab = null; this.doc = d; this.chunks.clear(); this.onUI(); this.draw(); }
+  load(d: MapDoc) { this.past = []; this.future = []; this.sel = null; this.lastPlaced = null; this.dab = null; this.doc = this.doc.level ? goTo(d, this.doc.level) : d; this.chunks.clear(); this.onUI(); this.draw(); }
+  /* ---------- Geschosse ---------- */
+
+  private leaveLevel() { this.sel = null; this.lastPlaced = null; this.dab = null; this.track = []; }
+  /** Zeigt ein anderes Geschoss. Das ist keine Änderung an der Karte und steht nicht im Verlauf. */
+  showLevel(id: string) {
+    if (this.busy) return; const next = goTo(this.doc, id); if (next === this.doc) return;
+    this.leaveLevel(); this.tidyNodes(); this.doc = next; this.chunks.clear(); this.onUI(); this.draw();
+  }
+  stepLevel(by: 1 | -1) { const l = near(this.doc, by); if (l) this.showLevel(l.id); }
+  newLevel(above: boolean, rooms: boolean) { const r = addLevel(this.doc, above, rooms); this.leaveLevel(); this.commit(goTo(r.doc, r.id)); }
+  get canCopy(): boolean { const s = this.sel; return !this.doc.region && !this.busy && (s?.type === "item" || s?.type === "items" || s?.type === "wall"); }
+  /** Kopiert die Auswahl an dieselbe Stelle eines anderen Geschosses. bare: nur Räume. Ein einzelner Raum kommt immer leer mit. */
+  copyTo(target: string, bare: boolean): string | null {
+    const s = this.sel; if (!s || !this.canCopy) return null; let body;
+    if (s.type === "wall") body = oneRoom(this.doc, s.id);
+    else { const p = pack(this.doc, { items: bare ? [] : this.chosen, walls: this.chosenWalls, zones: s.zones ?? [], ops: s.ops, ground: !!s.ground }); if (bare) p.lights.clear(); body = extract(this.doc, p); }
+    if (!body) return null; const made = target === "above" || target === "below" ? addLevel(this.doc, target === "above", false) : { doc: this.doc, id: target }; this.commit(copyInto(made.doc, made.id, body)); return made.id;
+  }
+  /** Nachbargeschoss, dessen Räume durchscheinen. Gibt es in der gewählten Richtung keines, gilt die andere. */
+  get peeked(): { id: string; above: boolean } | null {
+    if (this.set.peek === "none" || !current(this.doc)) return null; const up = this.set.peek === "above", a = near(this.doc, up ? 1 : -1), b = a ?? near(this.doc, up ? -1 : 1); return b ? { id: b.id, above: a ? up : !up } : null;
+  }
+  private peekCache: { body: unknown; id: string; doc: MapDoc } | null = null;
+  private drawPeek(c: CanvasRenderingContext2D, k: number) {
+    const q = this.peeked; if (!q) return; const body = this.doc.levels!.find((l) => l.id === q.id)!.body; if (this.peekCache?.body !== body || this.peekCache?.id !== q.id) this.peekCache = { body, id: q.id, doc: levelDoc(this.doc, q.id) };
+    const d = this.peekCache.doc, px = 1 / this.view.z, col = q.above ? "#ffc66b" : PICK, path = (w: Wall) => { c.beginPath(); w.pts.forEach((v, n) => (n ? c.lineTo(...v) : c.moveTo(...v))); if (w.closed) c.closePath(); };
+    c.save(); c.lineJoin = "round"; c.lineCap = "butt";
+    for (const w of d.walls) { path(w); if (w.closed && !w.in) { c.globalAlpha = 0.13; c.fillStyle = col; c.fill(); } c.globalAlpha = 0.75; c.strokeStyle = "#10141a"; c.lineWidth = 5 * px; c.stroke(); c.globalAlpha = 1; c.strokeStyle = col; c.lineWidth = 2.5 * px; c.setLineDash([9 * px, 5 * px]); c.stroke(); c.setLineDash([]); }
+    for (const x of d.doors) { const p = x.kind !== "secret" && doorPose(x, d.walls); if (!p) continue; c.beginPath(); c.moveTo(p.x - p.ux * p.half, p.y - p.uy * p.half); c.lineTo(p.x + p.ux * p.half, p.y + p.uy * p.half); c.strokeStyle = "#10141a"; c.lineWidth = 9 * px; c.stroke(); c.strokeStyle = col; c.lineWidth = 6 * px; c.stroke(); }
+    // Treppen müssen übereinander liegen, darum scheinen sie als einziges Element durch
+    c.globalAlpha = 0.5; for (const i of d.items) if (i.def === "stairs") drawItem(c, i, k); c.restore();
+  }
+
   /** Neue Kartengröße. Rückgängig machen geht wie bei jeder Änderung. */
   setSize(next: MapDoc) { this.sel = null; this.lastPlaced = null; this.commit({ ...next, name: this.doc.name }); }
   undo() { this.step(this.past, this.future); }
@@ -880,6 +917,7 @@ export class Editor {
     else if (e.code === "Space" && !t.matches("button")) { e.preventDefault(); this.space = true; }
     else if (!cmd && e.key === "r") this.turn();
     else if (!cmd && this.chosen.length && ["Home", "End", "PageUp", "PageDown"].includes(e.key)) { e.preventDefault(); this.order(({ Home: "front", PageUp: "up", PageDown: "down", End: "back" } as Record<string, Step>)[e.key]); }
+    else if (!cmd && (e.key === "PageUp" || e.key === "PageDown") && current(this.doc)) { e.preventDefault(); this.stepLevel(e.key === "PageUp" ? 1 : -1); }
   };
 
   /* ---------- Zeichnen ---------- */
@@ -951,6 +989,7 @@ export class Editor {
     c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
     if (d.layers.ground.visible) { this.drawGround(c, view); if (this.g.k === "op") previewOp(c, this.g.op, d, k); for (const o of this.carried) previewOp(c, o, d, k); }
     else { c.fillStyle = "#dcd8cc"; c.fillRect(0, 0, w, h); }
+    this.drawPeek(c, k);
     let shown = d;
     if (this.g.k === "wall") {
       const g = this.g;

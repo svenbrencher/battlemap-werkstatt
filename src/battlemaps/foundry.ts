@@ -89,3 +89,26 @@ export function foundryScene(doc: MapDoc, ppc: number, imagePath: string, tiles:
     _stats: { coreVersion: CORE },
   };
 }
+
+/** Kürzt eine Strecke auf das Rechteck von 0,0 bis w,h. */
+function clip([x0, y0, x1, y1]: FoundryWall["c"], w: number, h: number): FoundryWall["c"] | null {
+  let a = 0, b = 1; const dx = x1 - x0, dy = y1 - y0;
+  for (const [p, q] of [[-dx, x0], [dx, w - x0], [-dy, y0], [dy, h - y0]]) { if (!p) { if (q < 0) return null; continue; } const t = q / p; if (p < 0) a = Math.max(a, t); else b = Math.min(b, t); }
+  return a < b ? [Math.round(x0 + a * dx), Math.round(y0 + a * dy), Math.round(x0 + b * dx), Math.round(y0 + b * dy)] : null;
+}
+export interface Board { doc: MapDoc; x: number; y: number; tiles: TileSpec[] }
+/** Mehrere Geschosse nebeneinander in einer Szene. Eine Wand um jedes verhindert, dass Figuren oder Licht hinüberreichen. */
+export function foundryBoards(boards: Board[], size: { w: number; h: number }, name: string, dark: number, ppc: number, imagePath: string, leaf?: (doc: MapDoc, d: Door, len: number) => string | undefined) {
+  const first = boards[0].doc, seen = new Set<string>(), { w, h } = worldSize(first.grid), W = Math.round(w * ppc), H = Math.round(h * ppc), walls: FoundryWall[] = [], lights: Light[] = [], tiles: TileSpec[] = [];
+  const inside = (o: { x: number; y: number }) => o.x >= 0 && o.y >= 0 && o.x <= w && o.y <= h;
+  for (const b of boards) {
+    const ox = Math.round(b.x * ppc), oy = Math.round(b.y * ppc), at = ([x0, y0, x1, y1]: FoundryWall["c"]): FoundryWall["c"] => [x0 + ox, y0 + oy, x1 + ox, y1 + oy];
+    for (const q of foundryWalls(b.doc.walls, b.doc.doors, ppc, leaf && ((d, len) => (moves(d) ? leaf(b.doc, d, len) : undefined)))) {
+      const c = q.door ? (inside({ x: (q.c[0] + q.c[2]) / 2 / ppc, y: (q.c[1] + q.c[3]) / 2 / ppc }) ? q.c : null) : clip(q.c, W, H); if (c && (c[0] !== c[2] || c[1] !== c[3])) walls.push({ ...q, c: at(c) });
+    }
+    for (const c of [[0, 0, W, 0], [W, 0, W, H], [0, H, W, H], [0, 0, 0, H]] as FoundryWall["c"][]) { const e = at(c), k = e.join(); if (!seen.has(k)) { seen.add(k); walls.push({ _id: uid(), c: e, light: 20, move: 20, sight: 20, sound: 20, dir: 0, door: 0, ds: 0, levels: [] }); } }
+    lights.push(...(b.doc.lights ?? []).filter(inside).map((l) => ({ ...l, x: l.x + b.x, y: l.y + b.y }))); tiles.push(...b.tiles.filter(inside).map((t) => ({ ...t, x: t.x + b.x, y: t.y + b.y })));
+  }
+  const empty: MapDoc = { ...first, name, walls: [], doors: [], lights: [], dark };
+  return { ...foundryScene(empty, ppc, imagePath, tiles), width: Math.round(size.w * ppc), height: Math.round(size.h * ppc), walls, lights: foundryLights(lights, ppc) };
+}

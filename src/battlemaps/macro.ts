@@ -16,7 +16,7 @@ const file = await foundry.applications.api.DialogV2.prompt({
 if (!file) return;
 try {
   const paket = JSON.parse(await file.text());
-  if (paket.kind !== "battlemap-foundry") throw new Error("Das ist kein Foundry-Paket aus der Battlemap-Werkstatt.");
+  if (!["battlemap-foundry", "battlemap-foundry-set"].includes(paket.kind)) throw new Error("Das ist kein Foundry-Paket aus der Battlemap-Werkstatt.");
   let dir = "";
   for (const part of paket.folder.split("/").filter(Boolean)) {
     const next = dir ? dir + "/" + part : part;
@@ -32,16 +32,23 @@ try {
     if (!res || !res.path) throw new Error("Hochladen von " + f.name + " ist fehlgeschlagen.");
     paths[f.name] = res.path;
   }
-  const data = JSON.parse(JSON.stringify(paket.scene), (k, v) => (typeof v === "string" && v.startsWith("@@") ? paths[v.slice(2)] : v));
-  const scene = await Scene.create(data);
-  try { const t = await scene.createThumbnail(); await scene.update({ thumb: t.thumb }); } catch (e) { console.warn(e); }
-  await scene.view();
-  ui.notifications.info("Die Szene " + scene.name + " ist fertig.");
+  const list = paket.scenes ?? [paket.scene], made = [];
+  const group = list.length > 1 ? await Folder.create({ name: paket.name, type: "Scene" }) : null;
+  for (const one of list) {
+    const data = JSON.parse(JSON.stringify(one), (k, v) => (typeof v === "string" && v.startsWith("@@") ? paths[v.slice(2)] : v));
+    if (group) data.folder = group.id;
+    const scene = await Scene.create(data);
+    try { const t = await scene.createThumbnail(); await scene.update({ thumb: t.thumb }); } catch (e) { console.warn(e); }
+    made.push(scene);
+  }
+  await made[paket.start ?? 0].view();
+  if (made.length > 1) ui.notifications.info(made.length + " Szenen sind fertig.");
+  else ui.notifications.info("Die Szene " + made[0].name + " ist fertig.");
 } catch (e) {
   console.error(e);
   ui.notifications.error("Battlemap: " + e.message, { permanent: true });
 }
 `;
-const TEXTS = ["Nur die Spielleitung kann Karten einlesen.", "Battlemap einlesen", "Wähle das Foundry-Paket aus der Battlemap-Werkstatt.", "Einlesen", "Das ist kein Foundry-Paket aus der Battlemap-Werkstatt.", "Bilder werden hochgeladen.", "Hochladen von", "ist fehlgeschlagen.", "Die Szene", "ist fertig."];
+const TEXTS = ["Nur die Spielleitung kann Karten einlesen.", "Battlemap einlesen", "Wähle das Foundry-Paket aus der Battlemap-Werkstatt.", "Einlesen", "Das ist kein Foundry-Paket aus der Battlemap-Werkstatt.", "Bilder werden hochgeladen.", "Hochladen von", "ist fehlgeschlagen.", "Die Szene", "ist fertig.", "Szenen sind fertig."];
 /** Das Makro mit Meldungen in der Sprache der App. */
 export const macroText = () => TEXTS.reduce((m, t) => m.replace(new RegExp(`(["> ])${t.replace(/[.]/g, "\\.")}(?=[" <])`, "g"), (_, a) => a + tr(t).replace(/["\\]/g, "")), MACRO);

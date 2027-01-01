@@ -22,12 +22,14 @@ import { drawWalls, renderMap, STYLES, WALLS } from "./render";
 import { openImport, openSet } from "./sheet";
 import { savedOf } from "./start";
 import { saveMap } from "./store";
+import { openBoards } from "./boards";
+import { current, dropLevel, levelName, MAX_LEVELS, multi, near, renameLevel, sorted, swapLevel } from "./levels";
 import { isTemplate, removeTemplate, saveTemplate, templatePic, templates, type Template } from "./templates";
 import { setLive } from "./sync";
 import { syncSoon } from "../shared/sync";
 import { protect } from "../shared/keep";
 import { allFloors, isOwnFloor, pattern, REGION_TERRAINS, terrain, texture } from "./textures";
-import { layersOf, layerState, softOf, type CrossKind, type Door, type DoorKind, type Item, type Light, type LightKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
+import { layersOf, layerState, softOf, type CrossKind, type Door, type DoorKind, type Item, type Level, type Light, type LightKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { openSize, sizeText } from "./sizeui";
 import { openThemes, themeName } from "../shared/themes";
 import { dialog, h, icon, segmented, toast } from "../shared/ui";
@@ -65,7 +67,7 @@ function waySample(kind: RouteKind) {
 
 export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const pre = PRESETS.find((p) => p.id === doc.preset) ?? PRESETS[0];
-  const set: Settings = { tool: "select", multi: false, glow: true, paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, roomOp: "new", wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, route: "river", river: 2, trip: { id: "foot", hours: {}, tireless: false }, text: "t-land", name: "", wallLow: false, light: "torch", lightView: true, door: "door", stamp: null, snap: doc.grid.kind !== "none" };
+  const set: Settings = { tool: "select", multi: false, glow: true, paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, roomOp: "new", wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, route: "river", river: 2, trip: { id: "foot", hours: {}, tireless: false }, text: "t-land", name: "", wallLow: false, light: "torch", lightView: true, door: "door", stamp: null, snap: doc.grid.kind !== "none", peek: "below" };
   const region = !!doc.region; if (region) { set.snap = false; set.brush = 3; }
   const lib: Filter = { floors: false, region, view: `cat:${pre.cat}`, query: "", tag: "" }, floor: Filter = { floors: true, region, view: "alle", query: "", tag: "" };
   let saveTimer = 0, dirty = false, stacking = false, lastRoom: RoomTool = ["wild", "camp"].includes(pre.id) ? "ground" : "wall";
@@ -73,6 +75,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const canvas = h("canvas", { id: "map", tabIndex: 0, "aria-label": "Karte" });
   const panel = h("section", { class: "panel", "aria-label": "Werkzeugoptionen" });
   const actions = h("div", { class: "actions", role: "toolbar", "aria-label": "Ausgewähltes Element" });
+  const floors = h("div", { class: "floors", role: "group", "aria-label": "Geschosse", hidden: region });
   const undo = h("button", { type: "button", class: "ico", "aria-label": "Rückgängig", title: "Rückgängig (⌘Z)", onclick: () => ed.undo() }, icon("undo"));
   const redo = h("button", { type: "button", class: "ico", "aria-label": "Wiederholen", title: "Wiederholen (⇧⌘Z)", onclick: () => ed.redo() }, icon("redo"));
   const name = h("input", { type: "text", class: "name", value: doc.name, "aria-label": "Name der Karte", maxLength: 80, onchange: () => { name.value = name.value.trim() || ed.doc.name; ed.patch({ name: name.value }); }, onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") name.blur(); }, onfocus: () => name.select() });
@@ -82,7 +85,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     h("header", { class: "bar" }, h("button", { type: "button", class: "ico", "aria-label": "Zur Startseite", onclick: async () => { await save(); home(); } }, icon("back")), name, undo, redo,
       h("button", { type: "button", class: "ico", "aria-label": "Ganze Karte zeigen", title: "Ganze Karte zeigen", onclick: () => ed.fit() }, icon("fit")),
       h("button", { type: "button", class: "ico accent", "aria-label": "Exportieren", title: "Exportieren", onclick: () => openExport(ed.doc) }, icon("export"))),
-    h("div", { class: "stage" }, canvas, actions), panel, tools), picture);
+    h("div", { class: "stage" }, canvas, floors, actions), panel, tools), picture);
 
   const ed = new Editor(canvas, doc, set);
   ed.toast = toast;
@@ -117,7 +120,43 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   function refresh() {
     undo.disabled = !ed.canUndo; redo.disabled = !ed.canRedo;
     tools.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === (!region && ROOM.some(([k]) => k === set.tool) ? "room" : set.tool))));
-    drawActions(); if (set.tool === "layers" || set.tool === "measure") panelView();
+    drawFloors(); drawActions(); if (set.tool === "layers" || set.tool === "measure") panelView();
+  }
+
+  /* ---------- Geschosse ---------- */
+
+  const label = (l: Level) => (l.name ? raw(l.name) : levelName(ed.doc, l));
+  let floorsOf: unknown = 0;
+  function drawFloors() {
+    const d = ed.doc; if (region || floorsOf === `${d.level}|${d.levels?.map((l) => `${l.id}${l.n}${l.name}`)}`) return; floorsOf = `${d.level}|${d.levels?.map((l) => `${l.id}${l.n}${l.name}`)}`;
+    const b = (i: string, t: string, by: 1 | -1) => { const q = h("button", { type: "button", class: "ico", "aria-label": t, title: t, onclick: () => ed.stepLevel(by) }, icon(i)); q.disabled = !near(d, by); return q; }, l = current(d);
+    floors.replaceChildren(...(l ? [b("up", "Ein Geschoss höher", 1), h("button", { type: "button", class: "here", title: "Geschosse", "aria-haspopup": "dialog", onclick: openFloors }, label(l)), b("down", "Ein Geschoss tiefer", -1)] : [h("button", { type: "button", class: "ico", "aria-label": "Geschosse", title: "Geschosse", "aria-haspopup": "dialog", onclick: openFloors }, icon("floors"))]));
+  }
+  let withRooms = true;
+  function openFloors() {
+    const body = h("div", { class: "stack" }), box = dialog("Geschosse", body), ico = (i: string, t: string, on: () => void, off = false) => { const q = h("button", { type: "button", class: "ico", "aria-label": t, title: t, onclick: on }, icon(i)); q.disabled = off; return q; };
+    const change = (d: MapDoc) => { ed.commit(d); syncSoon(); draw(); };
+    const rename = (l: Level) => { const f = h("input", { type: "text", value: l.name ?? "", placeholder: levelName({ ...ed.doc }, { ...l, name: undefined }), maxLength: 40 }), q = dialog("Geschoss umbenennen", h("form", { class: "stack", onsubmit: (e: Event) => { e.preventDefault(); ed.patch({ levels: renameLevel(ed.doc, l.id, f.value.trim()).levels }); q.close(); draw(); } }, h("label", { class: "field" }, h("span", null, "Name"), f, h("small", null, "Leer lassen, um den Namen zur Lage zu benutzen.")), h("div", { class: "row" }, h("button", { type: "submit", class: "main" }, "Übernehmen"), h("button", { type: "button", onclick: () => q.close() }, "Abbrechen")))); f.focus(); };
+    const drop = (l: Level) => { const q = dialog("Geschoss löschen", h("p", null, "Das Geschoss verschwindet mit allem, was darauf liegt. Solange die Karte offen ist, holst Du es mit „Rückgängig“ zurück."), h("div", { class: "row" }, h("button", { type: "button", class: "danger", onclick: () => { q.close(); change(dropLevel(ed.doc, l.id)); } }, "Geschoss löschen"), h("button", { type: "button", onclick: () => q.close() }, "Behalten"))); };
+    function draw() {
+      const d = ed.doc, all = sorted(d).reverse(), full = all.length >= MAX_LEVELS, add = (above: boolean, t: string) => { const q = h("button", { type: "button", class: "withicon", onclick: () => { ed.newLevel(above, withRooms); box.close(); toast(withRooms ? "Neues Geschoss mit den Räumen des Nachbargeschosses." : "Neues, leeres Geschoss."); } }, icon(above ? "up" : "down"), t); q.disabled = full; return q; };
+      body.replaceChildren(
+        all.length ? h("ul", { class: "floorlist" }, all.map((l, i) => h("li", null, h("button", { type: "button", class: "goto", "aria-pressed": String(l.id === d.level), onclick: () => { ed.showLevel(l.id); box.close(); } }, label(l)), ico("up", "Nach oben tauschen", () => change(swapLevel(d, l.id, 1)), !i), ico("down", "Nach unten tauschen", () => change(swapLevel(d, l.id, -1)), i === all.length - 1), ico("edit", "Umbenennen", () => rename(l)), ico("trash", "Geschoss löschen", () => drop(l))))) : h("p", null, "Häuser mit mehreren Stockwerken, Keller oder Dungeons mit mehreren Ebenen zeichnest Du als Geschosse einer Karte. Sie haben dieselbe Größe und liegen genau übereinander."),
+        multi(d) ? h("button", { type: "button", class: "withicon", onclick: () => { box.close(); showBoards(); } }, icon("grid"), "Alle Geschosse anordnen") : "",
+        h("div", { class: "twin" }, add(true, "Geschoss oben"), add(false, "Geschoss unten")),
+        h("label", { class: "check" }, h("input", { type: "checkbox", checked: withRooms, onchange: (e: Event) => { withRooms = (e.target as HTMLInputElement).checked; } }), h("span", null, "Räume übernehmen", h("small", null, "Wände, Türen und Boden des Nachbargeschosses, ohne Möbel und Lichter."))),
+        full ? h("p", { class: "hint" }, `Mehr als ${MAX_LEVELS} Geschosse gehen nicht.`) : "",
+        multi(d) ? h("div", { class: "field" }, h("span", null, "Durchscheinende Räume"), segmented<Settings["peek"]>("Durchscheinende Räume", [["none", "Keine"], ["below", "Darunter"], ["above", "Darüber"]], ed.peeked ? (ed.peeked.above ? "above" : "below") : "none", (v) => { set.peek = v; ed.draw(); draw(); }), h("small", null, "Blau: das Geschoss darunter. Gelb: das darüber. Im Export erscheint beides nicht.")) : "");
+    }
+    draw();
+  }
+  const showBoards = () => { ed.select(null); openBoards(() => ed.doc, { arrange: (levels) => ed.patch({ levels }), open: (id) => ed.showLevel(id), share: () => openExport(ed.doc, "side") }); };
+  function copyFloor() {
+    const d = ed.doc, s = ed.sel!, mixed = s.type === "items" && ed.chosenWalls.length > 0 && ed.chosen.length > 0; let bare = mixed;
+    const go = (to: string) => { const id = ed.copyTo(to, bare); q.close(); if (!id) return; syncSoon(); const l = ed.doc.levels!.find((x) => x.id === id)!; toast(l.name ? `Kopiert nach „${l.name}“.` : `Kopiert nach „${tr(levelName(ed.doc, l))}“.`); }, full = (d.levels?.length ?? 0) >= MAX_LEVELS;
+    const q = dialog("In ein anderes Geschoss kopieren", h("div", { class: "stack" }, mixed ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: bare, onchange: (e: Event) => { bare = (e.target as HTMLInputElement).checked; } }), h("span", null, "Nur Räume", h("small", null, "Möbel und Lichter bleiben hier."))) : "",
+      h("div", { class: "targets" }, full ? "" : h("button", { type: "button", class: "withicon", onclick: () => go("above") }, icon("plus"), "Neues Geschoss oben"), ...sorted(d).reverse().filter((l) => l.id !== d.level).map((l) => h("button", { type: "button", onclick: () => go(l.id) }, label(l))), full ? "" : h("button", { type: "button", class: "withicon", onclick: () => go("below") }, icon("plus"), "Neues Geschoss unten")),
+      h("p", { class: "hint" }, "Die Kopie liegt dort an derselben Stelle.")));
   }
 
   function drawActions() {
@@ -177,6 +216,8 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       const w = o as Wall;
       kids.push(pickOf("Wandart", WALLS.map((x) => [x.id, x.name]), w.style, (k: WallStyle) => ed.updateWall(w.id, { style: k, low: !!WALLS.find((x) => x.id === k)!.low })), segmented("Höhe", HEIGHTS, w.low ? "low" : "full", (v) => ed.updateWall(w.id, { low: v === "low" })), ...(set.tool === "select" ? [...(w.closed ? [b("content", "Raum mit Inhalt auswählen", () => ed.room(w.id))] : []), points(), lock()] : []));
     }
+    // Räume dürfen ein neues Geschoss anstoßen. Für einzelne Elemente lohnt der Platz in der Leiste erst, wenn es Geschosse gibt.
+    if (ed.canCopy && (ed.doc.levels || s.type === "wall" || ed.chosenWalls.length)) kids.push(b("tofloor", "In ein anderes Geschoss kopieren", copyFloor));
     if (s.type !== "cross") kids.push(b("trash", "Löschen", () => ed.remove()));
     const top: Node[] = [];
     // Nur auf einer Ebene gestapelt wird sichtbar getauscht, darum die Schritte direkt nebeneinander

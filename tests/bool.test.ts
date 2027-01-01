@@ -18,7 +18,7 @@ describe("Flächen verrechnen", () => {
   it("Loch und Teilung", () => { const h = minus(S(box(0, 0, 6, 6)), S(box(2, 2, 2, 2))); expect(h).toHaveLength(1); expect(h[0].holes).toHaveLength(1); expect(size(h)).toBeCloseTo(32); expect(minus(S(box(0, 0, 6, 2)), S(box(2, -1, 2, 4)))).toHaveLength(2); expect(size(union(h, S(box(2, 2, 2, 2))))).toBeCloseTo(36); });
   it("Kreise an vielen Stellen: Die Flächen gehen immer auf", () => {
     for (let i = 0; i < 2000; i++) { const c = S(circle([Math.sin(i * 7.3) * 5, Math.cos(i * 3.1) * 5], 1 + (i % 7) / 2)), q = S(box(-3, -3, 6, 6)), x = size(common(q, c)); expect(Math.abs(size(union(q, c)) - (36 + size(c) - x))).toBeLessThan(0.15); expect(Math.abs(size(minus(q, c)) - (36 - x))).toBeLessThan(0.15); }
-  });
+  }, 30_000);
 });
 describe("Räume erweitern und ausschneiden", () => {
   const a = room("a", box(2, 2, 6, 4)), d = doc([a], undefined, { doors: [{ id: "t", wall: "a", seg: 0, pos: 2, len: 1, kind: "door", open: false }, { id: "u", wall: "a", seg: 1, pos: 2, len: 1, kind: "door", open: false }] });

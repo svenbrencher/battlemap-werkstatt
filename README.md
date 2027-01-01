@@ -69,6 +69,8 @@ Räume samt Inhalt: eine Wand antippen und in der Leiste *Raum mit Inhalt auswä
 
 Räume umbauen: Unter *Räume → Wände* legt *Hinzufügen* die gezeichnete Form an einen Raum an, *Abziehen* schneidet sie heraus. Mehrere ausgewählte Räume, die sich berühren, verbindet *Räume vereinen*. Den Ausschlag für Wandart und Boden gibt der größte Raum.
 
+Geschosse: Der Knopf oben rechts auf der Karte legt Stockwerke, Keller oder weitere Dungeon-Ebenen an. Gezeichnet wird immer nur in einem, die Räume des Nachbargeschosses scheinen als Vorlage durch (blau darunter, gelb darüber). Ausgewählte Räume lassen sich in ein anderes Geschoss kopieren. *Alle Geschosse anordnen* zeigt sie nebeneinander. Der Export liefert ein Geschoss, je Geschoss eine Szene oder alle nebeneinander in einer Szene.
+
 Das Schloss in der Leiste sperrt ein Element, eine Wand oder einen Weg. Gesperrtes lässt sich auswählen, aber nicht bewegen, ändern oder löschen, und Rahmen und Lasso übergehen es.
 
 *Bearbeiten → Bild einfügen* setzt ein einzelnes Bild, etwa ein transparentes PNG, auf die Karte und legt es in die Bibliothek. Am Mac geht auch Hineinziehen.
@@ -173,6 +175,8 @@ npm run build
 | `src/battlemaps/ways.ts` | Kreuzungen, Brücken und Furten |
 | `src/battlemaps/travel.ts` | Reisearten und Reisezeiten |
 | `src/battlemaps/rooms.ts` | findet den Raum um einen Punkt |
+| `src/battlemaps/levels.ts` | Geschosse: wechseln, anlegen, kopieren, anordnen |
+| `src/battlemaps/boards.ts` | Ansicht „Alle Geschosse“ |
 | `src/battlemaps/bool.ts` | Räume vereinen, erweitern und ausschneiden |
 | `src/battlemaps/parcel.ts` | Räume, Elemente und Boden als Paket: verschieben, drehen, verdoppeln, einsetzen |
 | `src/battlemaps/templates.ts` | Objektvorlagen prüfen, speichern, zeichnen |

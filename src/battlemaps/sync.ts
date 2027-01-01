@@ -2,6 +2,7 @@ import type { SyncTool } from "../shared/sync";
 import { locale } from "../shared/i18n";
 import { toast } from "../shared/ui";
 import { dropAsset, parseAssets, saveAssets } from "./assets";
+import { canon } from "./levels";
 import { dropLooks, parseLook, refreshLooks, saveLooks } from "./looks";
 import { blankCard, deleteMap, getAsset, getLook, getMap, getTemplate, listAssets, listLooks, listMaps, listTemplates, parseMap, saveMap, type Saved } from "./store";
 import { parseTemplate, removeTemplate, saveTemplate } from "./templates";
@@ -19,7 +20,7 @@ const idOf = (path: string) => path.split("/")[1].slice(0, -5);
 /** Ein Inhalt, eine Schreibweise: Sonst hielte der Abgleich gleiche Karten für verschieden. */
 function check(path: string, text: string): string | null {
   try {
-    if (path.startsWith("karten/")) { const d = parseMap(text); return d.id === idOf(path) ? JSON.stringify(d) : null; }
+    if (path.startsWith("karten/")) { const d = canon(parseMap(text)); return d.id === idOf(path) ? JSON.stringify(d) : null; }
     if (path.startsWith("stile/")) { const l = parseLook(JSON.parse(text)); return l?.id === idOf(path) ? JSON.stringify(l) : null; }
     if (path.startsWith("vorlagen/")) { const t = parseTemplate(JSON.parse(text)); return t?.id === idOf(path) ? JSON.stringify(t) : null; }
     const a = parseAssets([JSON.parse(text)])[0]; return a?.id === idOf(path) ? JSON.stringify(a) : null;
