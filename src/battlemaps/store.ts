@@ -98,6 +98,7 @@ export function parseMap(text: string): MapDoc {
   for (const l of ["routes", "labels"] as const) { const s = d.layers[l]; if (s !== undefined && (typeof s?.visible !== "boolean" || typeof s.locked !== "boolean")) delete d.layers[l]; }
   for (const l of d.lights) if (l.item !== undefined && typeof l.item !== "string") delete l.item;
   for (const o of [...d.items, ...d.walls, ...(d.routes ?? [])]) if (o.lock !== undefined && o.lock !== true) delete o.lock;
+  for (const w of d.walls) if (w.in !== undefined && typeof w.in !== "string") delete w.in;
   for (const i of d.items) if (i.g !== undefined && typeof i.g !== "string") delete i.g;
   for (const i of d.items) if (i.label !== undefined && typeof i.label !== "string") delete i.label;
   return d;

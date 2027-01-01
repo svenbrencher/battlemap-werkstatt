@@ -1077,5 +1077,14 @@
  "Raum mit Inhalt auswählen": "Select room with contents",
  "Noch leer. Wähle unter „Bearbeiten“ mehrere Elemente oder einen Raum und tippe auf „Als Vorlage sichern“.": "Still empty. Under “Edit”, select several elements or a room and tap “Save as template”.",
  "Zieh einen Rahmen um Elemente und Räume": "Drag a frame around elements and rooms",
- "Umkreise Elemente und Räume": "Circle elements and rooms"
+ "Umkreise Elemente und Räume": "Circle elements and rooms",
+ "Wirkung": "Effect",
+ "Abziehen": "Subtract",
+ "Räume vereinen": "Merge rooms",
+ "Die Räume berühren sich nicht. Schieb sie erst aneinander.": "The rooms do not touch. Move them together first.",
+ "Hier ist kein Raum, aus dem sich etwas herausschneiden ließe.": "There is no room here to cut anything out of.",
+ "Zieh die Fläche so, dass sie über den Rand eines Raums hinausragt oder ihn berührt.": "Draw the shape so that it extends beyond the edge of a room or touches it.",
+ "Zieh die Fläche über den Rand eines Raums. Sie wird Teil davon, mit derselben Wand und demselben Boden. Berührt sie mehrere Räume, verbindet sie alle.": "Draw the shape across the edge of a room. It becomes part of it, with the same wall and floor. If it touches several rooms, it connects them all.",
+ "Zieh die Fläche über einen Raum. Sie wird mit Wand und Boden herausgeschnitten. Elemente bleiben stehen.": "Draw the shape across a room. It is cut out along with wall and floor. Elements stay in place.",
+ "Hinzufügen": "Add"
 }

@@ -144,7 +144,7 @@ dialog.library[open] { display: grid; grid-template-rows: auto auto auto minmax(
 .more { padding: 0 12px; margin-left: auto; } .more::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-3px) rotate(45deg); } .more[aria-expanded=true] { color: var(--accent); } .more[aria-expanded=true]::after { transform: translateY(1px) rotate(225deg); }
 .rest .lib { flex: 1 1 100%; min-width: 0; } .acts small { color: var(--soft); padding-right: 6px; } .acts .main { min-height: 40px; }
 .picbox { display: grid; place-items: center; border-radius: 8px; padding: 10px; background: repeating-conic-gradient(#8a8f96 0 25%, #a9aeb4 0 50%) 0 0 / 20px 20px; } .picture { max-width: 100%; max-height: 32vh; }
-@media (max-width: 480px) { .moregroup .seg button { padding: 0 9px; } }
+@media (max-width: 480px) { .moregroup .seg button { padding: 0 9px; } .moregroup:has(.rest:not(.shut)) ~ .spare { display: none; } } /* Sonst bleibt von der Karte zu wenig übrig. */
 @media (min-width: 720px) and (orientation: landscape) { .more { display: none; } .moregroup .rest { display: flex; } .opts.rest { flex-direction: column; align-items: stretch; } .rest .lib { flex: none; } }
 @media (max-width: 480px) { .actions { width: max-content; } .acts { flex-wrap: wrap; } .acts > strong { flex: 1 1 auto; text-align: center; max-width: 100%; } .acts:has(> :nth-child(7)) > :is(strong, input) { flex: 1 1 100%; } }
 .actions.high { bottom: auto; top: 12px; } @media (max-width: 480px) { .acts:has(> .seg) > select { flex: 1 1 28%; } .acts:has(> .seg) > .seg { flex: 1 1 50%; } }

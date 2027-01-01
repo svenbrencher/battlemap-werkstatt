@@ -1,5 +1,6 @@
 import { cellCenter, cellPoly } from "./grid";
-import { area, contains, faces } from "./rooms";
+import { stitch } from "./bool";
+import { contains, faces } from "./rooms";
 import { itemSize } from "./region";
 import { uid, type Door, type Grid, type GroundOp, type Item, type Light, type MapDoc, type Pt, type Wall } from "./types";
 import { segments } from "./walls";
@@ -23,19 +24,7 @@ const inOrAt = (p: Pt, poly: Pt[]) => contains(poly, p) || poly.some((a, i) => o
 
 /** Zusammenhängende Felder als Flächen mit Löchern. Nur Flächen lassen sich frei drehen und verschieben. */
 export function cellsToPolys(kind: Grid["kind"], cells: Pt[]): { pts: Pt[]; holes: Pt[][] }[] {
-  const key = (p: Pt) => `${Math.round(p[0] * 1000)},${Math.round(p[1] * 1000)}`, edges = new Map<string, [Pt, Pt]>();
-  for (const [c, r] of cells) { const v = cellPoly(kind, c, r); v.forEach((a, i) => { const b = v[(i + 1) % v.length], back = `${key(b)}>${key(a)}`; if (!edges.delete(back)) edges.set(`${key(a)}>${key(b)}`, [a, b]); }); }
-  const from = new Map<string, [Pt, Pt][]>(); for (const e of edges.values()) { const k = key(e[0]); from.set(k, [...(from.get(k) ?? []), e]); }
-  const loops: Pt[][] = [], take = (k: string) => { const l = from.get(k); const e = l?.pop(); if (l && !l.length) from.delete(k); return e; };
-  while (from.size) { const first = [...from.keys()][0], pts: Pt[] = []; let e = take(first); while (e) { pts.push(e[0]); if (key(e[1]) === first) break; e = take(key(e[1])); } if (pts.length > 2) loops.push(pts); }
-  const thin = (p: Pt[]) => p.filter((b, i) => { const a = p[(i + p.length - 1) % p.length], c = p[(i + 1) % p.length]; return Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) > 1e-6; });
-  const outer = loops.filter((l) => area(l) > 0).map((l) => ({ pts: thin(l), holes: [] as Pt[][] }));
-  for (const l of loops) if (area(l) < 0) {
-    // Ein Punkt knapp neben dem Rand des Lochs liegt im Boden und verrät, zu welcher Fläche es gehört
-    const [a, b] = l, L = Math.hypot(b[0] - a[0], b[1] - a[1]), p: Pt = [(a[0] + b[0]) / 2 - ((b[1] - a[1]) / L) * 0.02, (a[1] + b[1]) / 2 + ((b[0] - a[0]) / L) * 0.02];
-    outer.filter((o) => contains(o.pts, p)).sort((x, y) => area(x.pts) - area(y.pts))[0]?.holes.push(thin(l));
-  }
-  return outer;
+  return stitch(cells.map(([c, r]) => cellPoly(kind, c, r)));
 }
 const asPolys = (d: MapDoc, t: GroundOp["t"], cells: Pt[]): GroundOp[] => cellsToPolys(d.grid.kind, cells).map(({ pts, holes }) => ({ k: "poly", t, pts, ...(holes.length ? { holes } : {}) }));
 
@@ -78,7 +67,7 @@ export function extract(d: MapDoc, p: Parcel): Body {
 /** Setzt einen Inhalt mit neuen Kennungen auf die Karte. */
 export function insert(d: MapDoc, b: Body, by: Pt): { doc: MapDoc; items: string[]; walls: string[]; ops: GroundOp[] } {
   const ids = new Map<string, string>(), id = (old: string) => { if (!ids.has(old)) ids.set(old, uid()); return ids.get(old)!; };
-  const n: MapDoc = { ...d, items: b.items.map((i) => ({ ...i, id: id(i.id), ...(i.g ? { g: id(`g:${i.g}`) } : {}) })), walls: b.walls.map((w) => ({ ...w, id: id(w.id) })), doors: b.doors.map((x) => ({ ...x, id: uid(), wall: id(x.wall) })), lights: b.lights.map((l) => ({ ...l, id: uid(), ...(l.item ? { item: id(l.item) } : {}) })), ground: b.ground };
+  const n: MapDoc = { ...d, items: b.items.map((i) => ({ ...i, id: id(i.id), ...(i.g ? { g: id(`g:${i.g}`) } : {}) })), walls: b.walls.map(({ in: o, ...w }) => ({ ...w, id: id(w.id), ...(o && b.walls.some((x) => x.id === o) ? { in: id(o) } : {}) })), doors: b.doors.map((x) => ({ ...x, id: uid(), wall: id(x.wall) })), lights: b.lights.map((l) => ({ ...l, id: uid(), ...(l.item ? { item: id(l.item) } : {}) })), ground: b.ground };
   const m = shift(n, { items: new Set(n.items.map((i) => i.id)), walls: new Set(n.walls.map((w) => w.id)), lights: new Set(n.lights!.map((l) => l.id)), ground: new Map(b.ground.map((o) => [o, { move: [o], stay: null }])) }, { d: by });
   return { items: n.items.map((i) => i.id), walls: n.walls.map((w) => w.id), ops: m.ops, doc: { ...d, items: [...d.items, ...m.doc.items], walls: [...d.walls, ...m.doc.walls], doors: [...d.doors, ...m.doc.doors], ...(n.lights!.length ? { lights: [...(d.lights ?? []), ...m.doc.lights!] } : {}), ...(m.ops.length ? { ground: [...d.ground, ...m.ops] } : {}) } };
 }

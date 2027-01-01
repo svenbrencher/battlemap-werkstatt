@@ -7,6 +7,7 @@ import { prop } from "./props";
 import { cachedOp, drawItem, drawScene, hits, previewOp, renderGround, wallBox, type Box } from "./render";
 import { layerOf, layersOf, layerState, softOf, uid, type CrossKind, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type Light, type LightKind, type MapDoc, type Paint, type Pt, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { isText, itemSize, lineLength, nearRoute, num as len, routeBox, routeLine, smooth, UNIT } from "./region";
+import { drawn, floorOf, kids, merge } from "./bool";
 import { bounds, contentOf, erase, extract, insert, pack, shift, type Parcel, type Shift } from "./parcel";
 import { isTemplate, templates, type Template } from "./templates";
 import { travel, tripOf, type TripChoice } from "./travel";
@@ -29,7 +30,9 @@ export interface Settings {
   /** Lampen bringen ihr Licht mit. */
   glow: boolean;
   paint: Paint; groundMode: "brush" | "cells" | "rect" | "circle"; brush: number;
-  wallStyle: WallStyle; wallLow: boolean; wallMode: "room" | "line" | "circle" | "free"; roomFloor: TerrainId | null;
+  wallStyle: WallStyle; wallLow: boolean; wallMode: "room" | "line" | "circle" | "free";
+  /** Neuer Raum, an einen vorhandenen anfügen oder aus ihm herausschneiden. */
+  roomOp: "new" | "add" | "cut"; roomFloor: TerrainId | null;
   light: LightKind; lightView: boolean;
   route: RouteKind; river: number; trip: TripChoice;
   /** Schriftart und Text, die der nächste Tipp mit dem Namenswerkzeug setzt. */
@@ -199,6 +202,17 @@ export class Editor {
     const w = this.doc.walls.find((x) => x.id === id); if (!w) return; const c = contentOf(this.doc, w);
     this.select(this.selOf([...new Set(c.items.filter((i) => !i.lock && this.free(layerOf(i))).flatMap((i) => this.mates(i.id)))], c.walls.filter((x) => !x.lock).map((x) => x.id), { ground: true }));
   }
+  /** Lassen sich die gewählten Räume zu einem verbinden? */
+  get canMerge(): boolean { return !this.doc.region && this.chosenWalls.filter((w) => w.closed && !w.lock && !w.in).length > 1; }
+  mergeRooms() {
+    const next = merge(this.doc, this.chosenWalls, !this.doc.layers.ground.locked); if (!next) { this.toast("Die Räume berühren sich nicht. Schieb sie erst aneinander."); return; }
+    const left = this.chosenWalls.find((w) => next.walls.some((x) => x.id === w.id && x.pts !== w.pts)); this.sel = left ? { type: "wall", id: left.id } : null; this.commit(next);
+  }
+  /** Gezeichnete Fläche an Räume anfügen oder aus ihnen herausschneiden. */
+  private carve(pts: Pt[]) {
+    const cut = this.set.roomOp === "cut", next = drawn(this.doc, pts, cut, !this.doc.layers.ground.locked);
+    if (next) this.commit(next); else this.toast(cut ? "Hier ist kein Raum, aus dem sich etwas herausschneiden ließe." : "Zieh die Fläche so, dass sie über den Rand eines Raums hinausragt oder ihn berührt.");
+  }
   /** Liegt p im Rahmen einer Auswahl mit Räumen? Dort lässt sie sich überall anfassen. */
   private holds(p: Pt): boolean { if (!this.mixed || this.locked) return false; const b = this.frameBox(); return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]; }
   private frameBox(): Box { return bounds({ items: this.loose, walls: this.chosenWalls.filter((w) => !w.lock) }); }
@@ -283,7 +297,11 @@ export class Editor {
     else if (s.type === "light") this.commit({ ...d, lights: d.lights?.filter((i) => i.id !== s.id) });
     else if (s.type === "route") this.commit({ ...d, routes: d.routes?.filter((i) => i.id !== s.id) });
     else if (s.type === "door") this.commit({ ...d, doors: d.doors.filter((i) => i.id !== s.id) });
-    else this.commit({ ...d, walls: d.walls.filter((i) => i.id !== s.id), doors: d.doors.filter((x) => x.wall !== s.id) });
+    else {
+      // Mit einem Raum gehen seine Aussparungen. Wer nur die Aussparung löscht, schließt auch das Loch im Boden.
+      const w = d.walls.find((i) => i.id === s.id)!, ids = new Set([w.id, ...kids(d, w).map((k) => k.id)]), fill = !!w.in && !d.layers.ground.locked, mine = (h: Pt[]) => h.length === w.pts.length && h.every((p, i) => Math.hypot(p[0] - w.pts[i][0], p[1] - w.pts[i][1]) < 1e-3);
+      this.commit({ ...d, walls: d.walls.filter((i) => !ids.has(i.id)), doors: d.doors.filter((x) => !ids.has(x.wall)), ...(fill ? { ground: d.ground.map((o) => { if (o.k !== "poly" || !o.holes?.some(mine)) return o; const { holes, ...rest } = o, left = holes!.filter((h) => !mine(h)); return left.length ? { ...rest, holes: left } : rest; }) } : {}) });
+    }
   }
   duplicate() {
     const i = this.selected();
@@ -563,6 +581,8 @@ export class Editor {
     // Gesperrtes lässt sich wählen, aber nicht ziehen. Der Finger verschiebt dann die Karte.
     if (this.locked) this.g = { k: "pan", x, y, moved: false, tap: false };
     else this.g = { k: "move", start: p, orig: this.sel?.type === "items" ? this.loose[0] : (this.selected() as Movable), moved: false };
+    const w = this.g.k === "move" && this.sel?.type === "wall" ? (this.selected() as Wall) : null, inner = w ? kids(this.doc, w) : [];
+    if (w && inner.length) { const f = this.doc.ground[floorOf(this.doc, w)]; this.cargo = pack(this.doc, { items: [], walls: [w, ...inner], zones: [], ops: f ? [f] : [], ground: !this.doc.layers.ground.locked }); }
     this.onUI();
   }
 
@@ -669,9 +689,9 @@ export class Editor {
   private swap(i: Item): MapDoc { return { ...this.doc, items: this.doc.items.map((x) => (x.id === i.id ? i : x)) }; }
   private moveSel(o: Item | Wall | Door | Light | Route, p: Pt, start: Pt) {
     const dx = p[0] - start[0], dy = p[1] - start[1], d = this.doc;
-    if (this.cargo && this.sel?.type === "items") {
+    if (this.cargo) {
       // Eine Wandecke rastet ein, alles andere behält seinen Abstand
-      const w = d.walls.find((q) => this.cargo!.walls.has(q.id)), a: Pt = w ? w.pts[0] : [(o as Item).x, (o as Item).y], to: Pt = [a[0] + dx, a[1] + dy], z = w ? null : itemSize(o as Item), q = z ? snapItem(d.grid.kind, to, z.w * (o as Item).s, z.h * (o as Item).s, this.set.snap) : snapVertex(d.grid.kind, to, this.set.snap);
+      const w = "style" in o ? o : d.walls.find((q) => this.cargo!.walls.has(q.id)), a: Pt = w ? w.pts[0] : [(o as Item).x, (o as Item).y], to: Pt = [a[0] + dx, a[1] + dy], z = w ? null : itemSize(o as Item), q = z ? snapItem(d.grid.kind, to, z.w * (o as Item).s, z.h * (o as Item).s, this.set.snap) : snapVertex(d.grid.kind, to, this.set.snap);
       this.live = this.moved({ d: [q[0] - a[0], q[1] - a[1]] });
     } else if ("dim" in o) { const [x, y] = this.lightSpot([o.x + dx, o.y + dy]); this.live = this.withLight({ ...o, x, y }); }
     else if ("def" in o && this.sel?.type === "items") {
@@ -745,7 +765,7 @@ export class Editor {
     else if (g.k === "node") { if (live) this.commit(live); else if (g.fresh) this.commit(g.base); }
     else if (g.k === "move" && !g.moved && this.set.tool === "select" && (this.sel?.type === "wall" || this.sel?.type === "route") && !this.nodes && this.again(e, this.sel.id)) this.editNodes(true);
     else if (g.k === "trace") this.endTrace(g);
-    else if (g.k === "wall") { if (Math.hypot(e.clientX - this.canvas.getBoundingClientRect().left - this.press.x, e.clientY - this.canvas.getBoundingClientRect().top - this.press.y) < 6) { const s = this.pick(p); this.select(s?.type === "wall" || s?.type === "door" ? s : null); } else this.endWall(g); }
+    else if (g.k === "wall") { const e0 = boxOf(g.pts), loop = g.free && Math.max(e0[2] - e0[0], e0[3] - e0[1]) * this.view.z > 12; /* Eine Freihandform endet oft da, wo sie begann. */ if (!loop && Math.hypot(e.clientX - this.canvas.getBoundingClientRect().left - this.press.x, e.clientY - this.canvas.getBoundingClientRect().top - this.press.y) < 6) { const s = this.pick(p); this.select(s?.type === "wall" || s?.type === "door" ? s : null); } else this.endWall(g); }
     else if (live) this.commit(live);
     this.draw();
   };
@@ -816,6 +836,9 @@ export class Editor {
 
   private endWall(g: { pts: Pt[]; rect: boolean; free: boolean; round?: boolean }) {
     const d = this.doc, style = this.set.wallStyle, low = this.set.wallLow;
+    if (this.set.roomOp !== "new" && (g.rect || g.round || g.free)) {
+      const pts = g.free ? simplify(g.pts, 0.09) : g.pts, b = boxOf(pts); if (pts.length > 2 && b[2] - b[0] >= 0.4 && b[3] - b[1] >= 0.4) this.carve(pts); return;
+    }
     if (g.rect) {
       const [a, , c] = g.pts; if (Math.abs(c[0] - a[0]) < 0.4 || Math.abs(c[1] - a[1]) < 0.4) return;
       const fill = this.set.roomFloor && !d.layers.ground.locked;
@@ -931,12 +954,17 @@ export class Editor {
     let shown = d;
     if (this.g.k === "wall") {
       const g = this.g;
-      if ((g.rect || g.round) && this.set.roomFloor) previewOp(c, { k: "poly", t: this.set.roomFloor, pts: g.pts }, d, k);
-      shown = { ...d, walls: [...d.walls, { id: "neu", pts: g.pts, closed: g.rect || !!g.round, style: this.set.wallStyle, low: this.set.wallLow }] };
+      const carve = this.set.roomOp !== "new" && (g.rect || g.round || g.free);
+      if (!carve && (g.rect || g.round) && this.set.roomFloor) previewOp(c, { k: "poly", t: this.set.roomFloor, pts: g.pts }, d, k);
+      if (!carve) shown = { ...d, walls: [...d.walls, { id: "neu", pts: g.pts, closed: g.rect || !!g.round, style: this.set.wallStyle, low: this.set.wallLow }] };
     }
     // Mit Lampen übernimmt die Vorschau der Beleuchtung das Abdunkeln, dann hellen sie die Nacht auf
     const lum = filterOf(d)?.lum ?? 1, lamps = this.set.lightView && !!d.lights?.length && lum < 1;
     drawScene(c, shown, { grid: d.grid.show, secret: true, static: d.layers.static.visible, objects: d.layers.objects.visible, creatures: d.layers.creatures.visible, dim: !lamps }, view, k);
+    if (this.g.k === "wall" && this.set.roomOp !== "new" && (this.g.rect || this.g.round || this.g.free)) {
+      const cut = this.set.roomOp === "cut"; c.beginPath(); this.g.pts.forEach((q, i) => (i ? c.lineTo(...q) : c.moveTo(...q))); c.closePath();
+      c.fillStyle = cut ? "rgba(214,72,60,.42)" : "rgba(138,208,255,.42)"; c.fill(); c.lineWidth = 3 / v.z; c.strokeStyle = cut ? "#ff8a7c" : PICK; c.setLineDash(cut ? [8 / v.z, 6 / v.z] : []); c.stroke(); c.setLineDash([]);
+    }
     if (this.ghost) { c.globalAlpha = 0.8; drawItem(c, this.ghost, k); c.globalAlpha = 1; }
     if (this.set.lightView) drawLighting(c, d, lamps ? lum : 1);
     c.restore();

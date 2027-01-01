@@ -25,7 +25,7 @@ export type GroundOp =
 export const WALL_STYLES = ["stone", "ruin", "wood", "drystone", "palisade", "fence", "iron", "cave", "hedge"] as const;
 export type WallStyle = (typeof WALL_STYLES)[number];
 /** low: halbhoch, also ein Hindernis, über das man hinwegsieht. */
-export interface Wall { id: string; pts: Pt[]; closed: boolean; style: WallStyle; low?: boolean; /** Gesperrt: auswählbar, aber nicht zu verändern. */ lock?: boolean }
+export interface Wall { id: string; pts: Pt[]; closed: boolean; style: WallStyle; low?: boolean; /** Gesperrt: auswählbar, aber nicht zu verändern. */ lock?: boolean; /** Umschließt eine Aussparung in diesem Raum. */ in?: string }
 
 export const LIGHT_KINDS = ["torch", "candle", "lantern", "fire", "embers", "magic", "fungus", "daylight"] as const;
 export type LightKind = (typeof LIGHT_KINDS)[number];

@@ -65,7 +65,7 @@ function waySample(kind: RouteKind) {
 
 export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   const pre = PRESETS.find((p) => p.id === doc.preset) ?? PRESETS[0];
-  const set: Settings = { tool: "select", multi: false, glow: true, paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, route: "river", river: 2, trip: { id: "foot", hours: {}, tireless: false }, text: "t-land", name: "", wallLow: false, light: "torch", lightView: true, door: "door", stamp: null, snap: doc.grid.kind !== "none" };
+  const set: Settings = { tool: "select", multi: false, glow: true, paint: pre.paint, groundMode: "brush", brush: 2, wallStyle: pre.wall, roomOp: "new", wallMode: pre.wall === "cave" || pre.wall === "hedge" ? "free" : "room", roomFloor: pre.floor, route: "river", river: 2, trip: { id: "foot", hours: {}, tireless: false }, text: "t-land", name: "", wallLow: false, light: "torch", lightView: true, door: "door", stamp: null, snap: doc.grid.kind !== "none" };
   const region = !!doc.region; if (region) { set.snap = false; set.brush = 3; }
   const lib: Filter = { floors: false, region, view: `cat:${pre.cat}`, query: "", tag: "" }, floor: Filter = { floors: true, region, view: "alle", query: "", tag: "" };
   let saveTimer = 0, dirty = false, stacking = false, lastRoom: RoomTool = ["wild", "camp"].includes(pre.id) ? "ground" : "wall";
@@ -109,7 +109,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   function pickTool(to: Menu, keep = false) {
     // „Räume“ merkt sich, woran zuletzt gearbeitet wurde
     const t = to === "room" ? lastRoom : to;
-    set.tool = t; if (t !== "library") set.stamp = null; if (t !== "select") set.multi = false;
+    set.tool = t; if (t !== "library") set.stamp = null; if (t !== "select") set.multi = false; if (t !== "wall") set.roomOp = "new";
     if (!keep && t !== "select" && t !== "layers") ed.sel = null;
     refresh(); panelView(); panel.scrollTo(0, 0); ed.draw();
   }
@@ -141,6 +141,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       const l = ed.chosen, w = ed.chosenWalls, one = !w.length && !!l[0]?.g && l.every((i) => i.g === l[0].g);
       kids.push(h("strong", null, one ? `Gruppe (${l.length})` : w.length ? `${l.length + w.length} Teile` : `${l.length} Elemente`));
       if (ed.canGround) { const q = b(s.ground ? "flooron" : "flooroff", "Boden mitnehmen", () => ed.takeGround(!s.ground)); q.classList.add("line"); q.setAttribute("aria-pressed", String(!!s.ground)); kids.push(q); }
+      if (ed.canMerge) kids.push(b("merge", "Räume vereinen", () => ed.mergeRooms()));
       if (!w.length) kids.push(one ? b("ungroup", "Gruppe auflösen", () => ed.ungroup()) : b("group", "Gruppieren", () => ed.group()));
       if (!region) kids.push(b("rotate", "Um 45 Grad drehen", () => ed.turn()));
       kids.push(...(w.length ? [] : [stack()]), lock(), b("copy", "Duplizieren", () => ed.duplicate()), b("save", "Als Vorlage sichern", keepTemplate));
@@ -232,11 +233,15 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       kids.push(tiles(...(region ? REGION_TERRAINS.map((t) => pick(t.id, t.name, sample(t.id))) : []), pick("erase", `Radierer (${terrain(ed.doc.base).name})`, sample(ed.doc.base)), ...(region ? [] : [...floorTiles(pick), addFloor(), h("p", { class: "hint" }, "Doppeltipp in einen Raum füllt ihn ganz mit dem gewählten Boden.")])));
     }
     if (set.tool === "wall") {
+      const carve = set.roomOp !== "new" && set.wallMode !== "line";
       kids.push(more("wall", [segmented("Zeichenart", [["room", "Raum"], ["circle", "Kreis"], ["line", "Linie"], ["free", "Freihand"]], set.wallMode, (v) => { set.wallMode = v; repaint(); })],
-        [segmented("Höhe", HEIGHTS, set.wallLow ? "low" : "full", (v) => { set.wallLow = v === "low"; repaint(); }), snapBox(),
-        set.wallMode !== "line" && h("label", { class: "pick" }, h("span", null, "Boden"), h("select", { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; set.roomFloor = (v || null) as TerrainId | null; } }, h("option", { value: "", selected: !set.roomFloor }, "nicht füllen"), allFloors().map((t) => h("option", { value: t.id, selected: t.id === set.roomFloor }, t.name))))]));
-      kids.push(tiles(...WALLS.map((w) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.wallStyle === w.id), onclick: () => { set.wallStyle = w.id; set.wallLow = !!w.low; repaint(); } }, wallSample(w.id, set.wallStyle === w.id ? set.wallLow : !!w.low), w.name, lacking(`m-${w.id}`) && lackMark()))),
-        h("p", { class: "hint" }, set.wallLow ? "Halbhoch: versperrt den Weg, aber nicht Blick und Licht." : WALLS.find((w) => w.id === set.wallStyle)!.see ? "Versperrt den Weg. Blick und Licht gehen hindurch." : "Versperrt Weg, Blick und Licht."));
+        [!carve && segmented("Höhe", HEIGHTS, set.wallLow ? "low" : "full", (v) => { set.wallLow = v === "low"; repaint(); }), snapBox(),
+        !carve && set.wallMode !== "line" && h("label", { class: "pick" }, h("span", null, "Boden"), h("select", { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; set.roomFloor = (v || null) as TerrainId | null; } }, h("option", { value: "", selected: !set.roomFloor }, "nicht füllen"), allFloors().map((t) => h("option", { value: t.id, selected: t.id === set.roomFloor }, t.name))))]));
+      if (set.wallMode !== "line") kids.push(h("div", { class: carve ? "opts" : "opts spare" }, segmented<Settings["roomOp"]>("Wirkung", [["new", "Neu"], ["add", "Hinzufügen"], ["cut", "Abziehen"]], set.roomOp, (v) => { set.roomOp = v; ed.select(null); repaint(); })));
+      // Wandart und Boden gibt beim Umbauen der vorhandene Raum vor
+      if (carve) kids.push(h("p", { class: "hint" }, set.roomOp === "add" ? "Zieh die Fläche über den Rand eines Raums. Sie wird Teil davon, mit derselben Wand und demselben Boden. Berührt sie mehrere Räume, verbindet sie alle." : "Zieh die Fläche über einen Raum. Sie wird mit Wand und Boden herausgeschnitten. Elemente bleiben stehen."));
+      else kids.push(tiles(...WALLS.map((w) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.wallStyle === w.id), onclick: () => { set.wallStyle = w.id; set.wallLow = !!w.low; repaint(); } }, wallSample(w.id, set.wallStyle === w.id ? set.wallLow : !!w.low), w.name, lacking(`m-${w.id}`) && lackMark()))),
+        h("p", { class: "hint spare" }, set.wallLow ? "Halbhoch: versperrt den Weg, aber nicht Blick und Licht." : WALLS.find((w) => w.id === set.wallStyle)!.see ? "Versperrt den Weg. Blick und Licht gehen hindurch." : "Versperrt Weg, Blick und Licht."));
     }
     if (set.tool === "door") kids.push(h("p", { class: "hint" }, "Wähle eine Art und tippe auf eine Wand."), tiles(...DOORS.map(([k, t]) => h("button", { type: "button", class: "tile", "aria-pressed": String(set.door === k), onclick: () => { set.door = k; repaint(); } }, doorSample(k), t, !["secret", "arch"].includes(k) && lacking(`d-${k}`) && lackMark()))));
     if (set.tool === "light") {

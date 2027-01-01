@@ -20,6 +20,8 @@ export function reshape(d: MapDoc, id: string, pts: Pt[], spot: Spot = (s, t) =>
     const L = len(now[to[0]]); if (L < 0.3) return []; const l = Math.min(x.len, L); return [{ ...x, seg: to[0], len: l, pos: Math.max(l / 2, Math.min(L - l / 2, to[1] * L)) }];
   });
   const floor = old.closed && !d.layers.ground.locked ? d.ground.reduce((n, o, i) => (o.k === "poly" && same(o.pts, old.pts) ? i : n), -1) : -1;
+  // Eine Aussparung nimmt das Loch im Boden mit
+  if (old.in && !d.layers.ground.locked) return { ...d, walls: d.walls.map((w) => (w.id === id ? wall : w)), doors, ground: d.ground.map((o) => (o.k === "poly" && o.holes?.some((h) => same(h, old.pts)) ? { ...o, holes: o.holes.map((h) => (same(h, old.pts) ? pts : h)) } : o)) };
   return { ...d, walls: d.walls.map((w) => (w.id === id ? wall : w)), doors, ...(floor >= 0 ? { ground: d.ground.map((o, i) => (i === floor && o.k === "poly" ? { ...o, pts } : o)) } : {}) };
 }
 /** Neuer Punkt in der Mitte eines Wandstücks. Er steht danach an Stelle seg + 1. */
