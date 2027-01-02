@@ -376,7 +376,7 @@ export function drawItem(c: C, it: Item, ppc: number, label = true, cast?: Cast)
   if (cast?.swept) {
     const [x, y] = local(it, cast, d.tall * 1.28), l = longShadow(d, ppc * it.s, x, y);
     if (l) { c.save(); c.translate(it.x, it.y); c.rotate(it.rot); c.scale(it.s * (it.flip ? -1 : 1), it.s); c.globalAlpha = 0.34 * cast.a; c.drawImage(l.img, -l.w / 2, -l.h / 2, l.w, l.h); c.restore(); }
-  } else if (s.shadow) { c.globalAlpha = 0.3; put(s.shadow, d.tall * 0.8 * it.s, d.tall * it.s); c.globalAlpha = 1; }
+  } else if (s.shadow) { const a = c.globalAlpha; c.globalAlpha = 0.3 * a; put(s.shadow, d.tall * 0.8 * it.s, d.tall * it.s); c.globalAlpha = a; }
   put(s.img, 0, 0);
   if (label) drawLabel(c, it);
 }

@@ -61,6 +61,8 @@ type Gesture =
   | { k: "spin" | "grow"; list: Item[]; c: Pt; start: Pt };
 
 const num = (n: number) => dec(Math.round(n * 10) / 10);
+/** Verbindet Geschosse, auch bei eigenen Elementen. */
+const UPWARD = /treppe|stiege|leiter|falltür|luke|stair|ladder|trapdoor/i;
 const LODS = [32, 64, 128], CHUNK = 512;
 interface Chunk { cv: HTMLCanvasElement; dirty: boolean; used: number }
 
@@ -179,10 +181,10 @@ export class Editor {
   }
   stepLevel(by: 1 | -1) { const l = near(this.doc, by); if (l) this.showLevel(l.id); }
   newLevel(above: boolean, rooms: boolean) { const r = addLevel(this.doc, above, rooms); this.leaveLevel(); this.commit(goTo(r.doc, r.id)); }
-  get canCopy(): boolean { const s = this.sel; return !this.doc.region && !this.busy && (s?.type === "item" || s?.type === "items" || s?.type === "wall"); }
+  get canCopy(): boolean { const s = this.sel; return !this.doc.region && (s?.type === "item" || s?.type === "items" || s?.type === "wall"); }
   /** Kopiert die Auswahl an dieselbe Stelle eines anderen Geschosses. bare: nur Räume. Ein einzelner Raum kommt immer leer mit. */
   copyTo(target: string, bare: boolean): string | null {
-    const s = this.sel; if (!s || !this.canCopy) return null; let body;
+    const s = this.sel; if (!s || this.busy || !this.canCopy) return null; let body;
     if (s.type === "wall") body = oneRoom(this.doc, s.id);
     else { const p = pack(this.doc, { items: bare ? [] : this.chosen, walls: this.chosenWalls, zones: s.zones ?? [], ops: s.ops, ground: !!s.ground }); if (bare) p.lights.clear(); body = extract(this.doc, p); }
     if (!body) return null; const made = target === "above" || target === "below" ? addLevel(this.doc, target === "above", false) : { doc: this.doc, id: target }; this.commit(copyInto(made.doc, made.id, body)); return made.id;
@@ -199,7 +201,11 @@ export class Editor {
     for (const w of d.walls) { path(w); if (w.closed && !w.in) { c.globalAlpha = 0.13; c.fillStyle = col; c.fill(); } c.globalAlpha = 0.75; c.strokeStyle = "#10141a"; c.lineWidth = 5 * px; c.stroke(); c.globalAlpha = 1; c.strokeStyle = col; c.lineWidth = 2.5 * px; c.setLineDash([9 * px, 5 * px]); c.stroke(); c.setLineDash([]); }
     for (const x of d.doors) { const p = x.kind !== "secret" && doorPose(x, d.walls); if (!p) continue; c.beginPath(); c.moveTo(p.x - p.ux * p.half, p.y - p.uy * p.half); c.lineTo(p.x + p.ux * p.half, p.y + p.uy * p.half); c.strokeStyle = "#10141a"; c.lineWidth = 9 * px; c.stroke(); c.strokeStyle = col; c.lineWidth = 6 * px; c.stroke(); }
     // Treppen müssen übereinander liegen, darum scheinen sie als einziges Element durch
-    c.globalAlpha = 0.5; for (const i of d.items) if (i.def === "stairs") drawItem(c, i, k); c.restore();
+    for (const i of d.items) if (UPWARD.test(prop(i.def)?.name ?? "")) {
+      c.globalAlpha = 0.45; drawItem(c, i, k, false); const z = itemSize(i); c.globalAlpha = 1; c.save(); c.translate(i.x, i.y); c.rotate(i.rot); c.beginPath(); c.rect((-z.w / 2) * i.s, (-z.h / 2) * i.s, z.w * i.s, z.h * i.s);
+      c.setLineDash([6 * px, 4 * px]); c.strokeStyle = col; c.lineWidth = 2 * px; c.stroke(); c.restore();
+    }
+    c.restore();
   }
 
   /** Neue Kartengröße. Rückgängig machen geht wie bei jeder Änderung. */
