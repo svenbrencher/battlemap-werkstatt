@@ -6,7 +6,7 @@ import type { LookRecord } from "./looks";
 import { readLevels } from "./levels";
 import { isOwn, PROPS } from "./props";
 import { isTerrain } from "./textures";
-import { LIGHT_KINDS, CROSS_KINDS, ROUTE_KINDS, WALL_STYLES, type MapDoc } from "./types";
+import { LINKS, LIGHT_KINDS, CROSS_KINDS, ROUTE_KINDS, WALL_STYLES, type MapDoc } from "./types";
 
 export interface Saved { id: string; name: string; updated: number; doc: MapDoc; thumb: string; /** Stil, in dem das Vorschaubild gezeichnet ist. Bleibt auf dem Gerät. */ look?: string }
 
@@ -103,6 +103,7 @@ function inspect(d: MapDoc, bad: () => Error): MapDoc {
   for (const l of d.lights) if (l.item !== undefined && typeof l.item !== "string") delete l.item;
   for (const o of [...d.items, ...d.walls, ...(d.routes ?? [])]) if (o.lock !== undefined && o.lock !== true) delete o.lock;
   for (const w of d.walls) if (w.in !== undefined && typeof w.in !== "string") delete w.in;
+  for (const i of d.items) if (i.link !== undefined && !LINKS.includes(i.link)) delete i.link;
   for (const i of d.items) if (i.g !== undefined && typeof i.g !== "string") delete i.g;
   for (const i of d.items) if (i.label !== undefined && typeof i.label !== "string") delete i.label;
   return d;

@@ -23,13 +23,14 @@ import { openImport, openSet } from "./sheet";
 import { savedOf } from "./start";
 import { saveMap } from "./store";
 import { openBoards } from "./boards";
-import { current, dropLevel, levelName, MAX_LEVELS, multi, near, renameLevel, sorted, swapLevel } from "./levels";
+import { connects, leadsTo, stairLike } from "./stairs";
+import { current, dropLevel, levelDocs, levelName, MAX_LEVELS, multi, near, renameLevel, sorted, swapLevel } from "./levels";
 import { isTemplate, removeTemplate, saveTemplate, templatePic, templates, type Template } from "./templates";
 import { setLive } from "./sync";
 import { syncSoon } from "../shared/sync";
 import { protect } from "../shared/keep";
 import { allFloors, isOwnFloor, pattern, REGION_TERRAINS, terrain, texture } from "./textures";
-import { layersOf, layerState, softOf, type CrossKind, type Door, type DoorKind, type Item, type Level, type Light, type LightKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
+import { layersOf, layerState, softOf, type CrossKind, type Door, type DoorKind, type Item, type Level, type Light, type LightKind, type LinkKind, type MapDoc, type Paint, type Region, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
 import { openSize, sizeText } from "./sizeui";
 import { openThemes, themeName } from "../shared/themes";
 import { dialog, h, icon, segmented, toast } from "../shared/ui";
@@ -159,8 +160,19 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       h("p", { class: "hint" }, "Die Kopie liegt dort an derselben Stelle.")));
   }
 
+  /** Schalter für Treppen und Leitern. Er steht im Feld unter der Karte, in der Leiste am Element ist auf dem iPhone kein Platz mehr. */
+  function drawLink() {
+    const slot = panel.querySelector<HTMLElement>(".linkslot"); if (!slot) return; slot.classList.toggle("even", multi(ed.doc)); const d = ed.doc, s = ed.sel, i = multi(d) && s?.type === "item" ? d.items.find((x) => x.id === s.id) : undefined;
+    const open = !!i && !!prop(i.def) && !isText(i) && i.layer !== "creatures"; slot.hidden = !open; (slot.nextElementSibling as HTMLElement).hidden = open; if (!open) { slot.replaceChildren(); return; }
+    const on = connects(i!), all = sorted(d), to = leadsTo(levelDocs(d), all.findIndex((l) => l.id === d.level), i!).map((k) => all[k].name ?? tr(levelName(d, all[k]))), put = (v: LinkKind) => ed.updateItem(i!.id, { link: v });
+    const box = h("input", { type: "checkbox", checked: on, disabled: !!i!.lock, onchange: () => put(box.checked ? "auto" : "none") }) as HTMLInputElement;
+    slot.replaceChildren(h("div", { class: "opts" }, h("label", { class: "check" }, box, h("span", null, "Verbindet Geschosse")),
+      on ? h("select", { "aria-label": "Richtung", disabled: !!i!.lock, onchange: (e: Event) => put((e.target as HTMLSelectElement).value as LinkKind) }, ([["auto", "Automatisch"], ["up", "Nach oben"], ["down", "Nach unten"], ["both", "Beides"]] as const).map(([k, t]) => h("option", { value: k, selected: k === (i!.link ?? "auto") }, t))) : ""),
+      h("p", { class: "hint" }, !on ? stairLike(i!) ? "Ausgeschaltet. In Foundry gehört es nur zum Bild." : "Für Treppen, Leitern und Luken. In Foundry wechseln Figuren hier die Ebene." : to.length === 2 ? `Führt nach „${to[0]}“ und „${to[1]}“.` : to.length ? `Führt nach „${to[0]}“.` : "In dieser Richtung gibt es kein Geschoss."));
+  }
+
   function drawActions() {
-    const s = ed.sel, o = ed.selected(); if (s?.type !== "item" && s?.type !== "items") stacking = false; actions.hidden = !s || !o; if (!s || !o) return;
+    drawLink(); const s = ed.sel, o = ed.selected(); if (s?.type !== "item" && s?.type !== "items") stacking = false; actions.hidden = !s || !o; if (!s || !o) return;
     actions.classList.toggle("high", set.tool === "select" && ed.low);
     if (actions.contains(document.activeElement) && document.activeElement?.matches("input")) return;
     const b = (i: string, label: string, on: () => void) => h("button", { type: "button", class: "ico", "aria-label": label, title: label, onclick: on }, icon(i));
@@ -261,6 +273,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     if (set.tool === "select") kids.push(
       h("div", { class: "opts" }, segmented("Ziehen auf der Karte", [["pan", "Karte schieben"], ["band", "Rahmen"], ["lasso", "Lasso"]], set.multi || "pan", (v) => { set.multi = v === "pan" ? false : v; repaint(); })),
       h("div", { class: "opts" }, h("button", { type: "button", class: "withicon", onclick: () => picture.click() }, icon("picture"), "Bild einfügen"), snapBox()),
+      h("div", { class: "linkslot", hidden: true }),
       h("p", { class: "hint" }, set.multi ? `${region ? (set.multi === "band" ? "Zieh einen Rahmen um Elemente" : "Umkreise Elemente") : set.multi === "band" ? "Zieh einen Rahmen um Elemente und Räume" : "Umkreise Elemente und Räume"}, um sie gemeinsam zu bewegen. Antippen nimmt einzelne dazu oder heraus. Die Karte bewegst Du mit zwei Fingern.` : `${region ? "Tippe einen Ort, einen Namen oder einen Weg an." : "Tippe ein Element, eine Wand oder eine Tür an."} Doppeltipp öffnet Gruppen und zeigt die Punkte von ${region ? "Wegen" : "Wänden"}.`));
     if (!region && ROOM.some(([k]) => k === set.tool)) kids.push(segmented("Räume", ROOM, set.tool as RoomTool, (v) => { lastRoom = v; pickTool("room"); }));
     if (set.tool === "ground") {
@@ -338,7 +351,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
       kids.push(h("div", { class: "field" }, h("span", null, "Sprache der App"), h("button", { type: "button", onclick: openLanguages }, raw(language().name))));
       kids.push(h("div", { class: "field" }, h("span", null, "Aussehen der App"), h("button", { type: "button", onclick: () => openThemes(panelView) }, themeName())));
     }
-    panel.replaceChildren(...(kids.filter(Boolean) as Node[]));
+    panel.replaceChildren(...(kids.filter(Boolean) as Node[])); drawLink();
   }
 
   /** Tageszeit mit Feinabstimmung. Beim Ziehen zeichnet nur die Karte neu, die Regler darunter wandern mit. */

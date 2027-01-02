@@ -6,6 +6,7 @@ import { autoGlow, drawLighting, drawLightIcons, makeLight, offWall, PICK, PICK_
 import { prop } from "./props";
 import { cachedOp, drawItem, drawScene, hits, previewOp, renderGround, wallBox, type Box } from "./render";
 import { layerOf, layersOf, layerState, softOf, uid, type CrossKind, type Door, type DoorKind, type GroundOp, type Item, type LayerId, type Light, type LightKind, type MapDoc, type Paint, type Pt, type Route, type RouteKind, type TerrainId, type Wall, type WallStyle } from "./types";
+import { connects } from "./stairs";
 import { isText, itemSize, lineLength, nearRoute, num as len, routeBox, routeLine, smooth, UNIT } from "./region";
 import { drawn, floorOf, kids, merge } from "./bool";
 import { bounds, contentOf, erase, extract, insert, pack, shift, type Parcel, type Shift } from "./parcel";
@@ -61,8 +62,6 @@ type Gesture =
   | { k: "spin" | "grow"; list: Item[]; c: Pt; start: Pt };
 
 const num = (n: number) => dec(Math.round(n * 10) / 10);
-/** Verbindet Geschosse, auch bei eigenen Elementen. */
-const UPWARD = /treppe|stiege|leiter|falltür|luke|stair|ladder|trapdoor/i;
 const LODS = [32, 64, 128], CHUNK = 512;
 interface Chunk { cv: HTMLCanvasElement; dirty: boolean; used: number }
 
@@ -201,7 +200,7 @@ export class Editor {
     for (const w of d.walls) { path(w); if (w.closed && !w.in) { c.globalAlpha = 0.13; c.fillStyle = col; c.fill(); } c.globalAlpha = 0.75; c.strokeStyle = "#10141a"; c.lineWidth = 5 * px; c.stroke(); c.globalAlpha = 1; c.strokeStyle = col; c.lineWidth = 2.5 * px; c.setLineDash([9 * px, 5 * px]); c.stroke(); c.setLineDash([]); }
     for (const x of d.doors) { const p = x.kind !== "secret" && doorPose(x, d.walls); if (!p) continue; c.beginPath(); c.moveTo(p.x - p.ux * p.half, p.y - p.uy * p.half); c.lineTo(p.x + p.ux * p.half, p.y + p.uy * p.half); c.strokeStyle = "#10141a"; c.lineWidth = 9 * px; c.stroke(); c.strokeStyle = col; c.lineWidth = 6 * px; c.stroke(); }
     // Treppen müssen übereinander liegen, darum scheinen sie als einziges Element durch
-    for (const i of d.items) if (UPWARD.test(prop(i.def)?.name ?? "")) {
+    for (const i of d.items) if (prop(i.def) && connects(i)) {
       c.globalAlpha = 0.45; drawItem(c, i, k, false); const z = itemSize(i); c.globalAlpha = 1; c.save(); c.translate(i.x, i.y); c.rotate(i.rot); c.beginPath(); c.rect((-z.w / 2) * i.s, (-z.h / 2) * i.s, z.w * i.s, z.h * i.s);
       c.setLineDash([6 * px, 4 * px]); c.strokeStyle = col; c.lineWidth = 2 * px; c.stroke(); c.restore();
     }

@@ -9,7 +9,7 @@ const wordy = (s) => /[A-Za-zÄÖÜäöüß]{2}/.test(s.replace(/\{\d+\}/g, ""))
 const looksGerman = (t, s = t.replace(/\{\d+\}/g, "")) => wordy(t) && !s.includes("\n") && !/^[a-z0-9_:.#/-]+$/.test(s) && !/^(#|rgb|hsl|data:|https?:|\.\/|[a-z-]+\/)/.test(s) && !/^[MmLlHhVvCcSsQqAaZz\d\s.,-]+$/.test(s) && !/[;{}]\s*$|=>|querySelector|^\[|^\.[a-z]|px |\bvar\(/.test(s);
 
 /** Bewusst ohne Übersetzung: Tasten, Kennungen, Schriften, Eigennamen. */
-export const IGNORE = /^(Space|Backspace|Delete|Escape|Home|End|PageUp|PageDown|Enter|Files|GET|PUT|POST|PATCH|NFKD|viewBox|hexR|hexQ|AbortError|serviceWorker|iPhone|iPad|Computer|Deutsch|English|Bearer .*|blob .*|raw:.*|cat:.*|github_pat.*|default.*|ABC.*|input.*|dialog.*|meta.*|translate.*|\(.*|'.*|Abgleich: .*|Battlemap-Werkstatt \{0\}|Translate only .*|\0.*)$/s;
+export const IGNORE = /^(Space|Backspace|Delete|Escape|Home|End|PageUp|PageDown|Enter|Files|GET|PUT|POST|PATCH|NFKD|viewBox|hexR|hexQ|AbortError|changeLevel|adjustDarknessLevel|serviceWorker|iPhone|iPad|Computer|Deutsch|English|Bearer .*|blob .*|raw:.*|cat:.*|github_pat.*|default.*|ABC.*|input.*|dialog.*|meta.*|translate.*|\(.*|'.*|Abgleich: .*|Battlemap-Werkstatt \{0\}|Translate only .*|\0.*)$/s;
 
 export function collect(dir = "src") {
   const out = new Map();

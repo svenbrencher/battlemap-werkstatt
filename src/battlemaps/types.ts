@@ -37,12 +37,16 @@ export type DoorKind = "door" | "double" | "secret" | "grate" | "window" | "arch
 /** Türen hängen an einem Wandsegment und wandern mit der Wand mit. */
 export interface Door { id: string; wall: string; seg: number; pos: number; len: number; kind: DoorKind; open: boolean }
 
+export const LINKS = ["none", "auto", "up", "down", "both"] as const;
+export type LinkKind = (typeof LINKS)[number];
 export interface Item {
   id: string; def: string; layer: Exclude<BaseLayer, "ground">;
   x: number; y: number; s: number; rot: number; flip: boolean; label?: string;
   lock?: boolean;
   /** Elemente mit gleicher Kennung bilden eine Gruppe. */
   g?: string;
+  /** Führt in ein anderes Geschoss. Fehlt: Der Name des Elements entscheidet. */
+  link?: LinkKind;
 }
 
 export interface Grid { kind: GridKind; cols: number; rows: number; show: boolean }

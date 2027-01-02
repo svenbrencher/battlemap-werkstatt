@@ -1,6 +1,7 @@
 import { dec, raw, tr } from "../shared/i18n";
 import { bundle } from "./assets";
-import { foundryBoards, foundryScene, type Board, type TileSpec } from "./foundry";
+import { foundryBoards, foundryScene, foundryStack, type Board, type Floor, type TileSpec } from "./foundry";
+import { stairsOf } from "./stairs";
 import { worldSize } from "./grid";
 import { lacking, lookTag, active } from "./looks";
 import { current, levelDoc, levelDocs, levelName, multi, sheetOf, sorted } from "./levels";
@@ -50,13 +51,13 @@ async function buildDoors(doc: MapDoc, ppc: number, dim: boolean) {
 }
 
 type File_ = { name: string; type: string; data: string };
-type Scope = "one" | "each" | "side";
+type Scope = "one" | "stack" | "each" | "side";
 /** Ein Ergebnis je Szene: das Bild und die Szenendaten, mit Bildpfad auch ohne Paket zu benutzen. */
-interface Out { name: string; file: string; img: Blob; w: number; h: number; scene(src: string, full: boolean): object }
+interface Out { name: string; file: string; img: Blob; w: number; h: number; scene(src: string, full: boolean): object; /** Bilder der einzelnen Ebenen, wenn die Szene mehrere hat. */ stack?: { name: string; file: string; img: Blob }[] }
 
 export function openExport(whole: MapDoc, want?: Scope) {
   let result: { outs: Out[]; ppc: number; pack: Blob; tiles: number; lights: number; leaves: boolean } | null = null;
-  let scope: Scope = multi(whole) ? want ?? "one" : "one";
+  let scope: Scope = multi(whole) ? want ?? "stack" : "one";
   const body = h("div", { class: "stack" });
   dialog("Karte exportieren", body);
   const shown = () => (scope === "one" ? [multi(whole) ? levelDoc(whole, whole.level) : whole] : levelDocs(whole));
@@ -64,6 +65,7 @@ export function openExport(whole: MapDoc, want?: Scope) {
   const ext = () => (store.format === "jpeg" ? "jpg" : "png"), file = (name: string) => `${slug(name)}.${ext()}`;
   const change = () => { result = null; try { localStorage.setItem("export", JSON.stringify(store)); } catch { /* privates Fenster */ } draw(); };
   const check = (k: "grid" | "creatures" | "doors", label: string, hint: string) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: store[k], onchange: (e: Event) => { store[k] = (e.target as HTMLInputElement).checked; change(); } }), h("span", null, label, h("small", null, hint)));
+  const links = () => { const z = worldSize(whole.grid); return stairsOf(whole).filter((s) => s.parts.some((i) => i.x >= 0 && i.y >= 0 && i.x <= z.w && i.y <= z.h)); };
   const limit = () => { const s = sheet(); return s ? maxPpcOf(s.w, s.h) : maxPpc(whole); };
 
   async function build(btn: HTMLButtonElement) {
@@ -86,11 +88,19 @@ export function openExport(whole: MapDoc, want?: Scope) {
         for (const b of all.boards) { const r = await part(b.doc); c.drawImage(r.cv, Math.round(b.x * ppc), Math.round(b.y * ppc)); r.cv.width = r.cv.height = 0; dims.set(r.doc, r.dim); boards.push({ doc: r.doc, x: b.x, y: b.y, tiles: r.specs }); }
         const dark = Math.min(...boards.map((b) => b.doc.dark ?? 0)), leaf = (d: MapDoc, x: Door, len: number) => `@@${leafName(d, x, len, dims.get(d)!)}`;
         outs.push({ name: whole.name, file: `${stamp}-alle.${ext()}`, img: await toBlob(cv, type), w, h: hh, scene: (src, full) => foundryBoards(full ? boards : boards.map((b) => ({ ...b, tiles: [] })), all, whole.name, dark, ppc, src, full && leaves ? leaf : undefined) });
+      } else if (scope === "stack") {
+        const floors: Floor[] = [], stack: NonNullable<Out["stack"]> = [], dims = new Map<MapDoc, boolean>(), levels = sorted(whole); let w = 0, hh = 0;
+        for (const [i, d] of docs.entries()) {
+          const r = await part(d), l = levels[i], f = `${stamp}-${l.id.slice(0, 6)}.${ext()}`; w = r.cv.width; hh = r.cv.height; dims.set(r.doc, r.dim);
+          floors.push({ doc: r.doc, name: l.name ?? tr(levelName(whole, l)), src: `@@${f}`, tiles: r.specs }); stack.push({ name: title(l), file: f, img: await toBlob(r.cv, type) });
+        }
+        const leaf = (d: MapDoc, x: Door, len: number) => `@@${leafName(d, x, len, dims.get(d)!)}`, scene = foundryStack(floors, levels.findIndex((l) => l.n === 0), links(), whole.name, ppc, leaves ? leaf : undefined);
+        outs.push({ name: whole.name, file: stack[0].file, img: stack[0].img, w, h: hh, scene: () => scene, stack });
       } else for (const [i, d] of docs.entries()) {
         const l = multi(whole) ? (scope === "one" ? current(whole)! : sorted(whole)[i]) : null, r = await part(d), name = l ? title(l) : whole.name, w = r.cv.width, hh = r.cv.height, doc = { ...r.doc, name };
         outs.push({ name, file: `${stamp}${l ? `-${l.id.slice(0, 6)}` : ""}.${ext()}`, img: await toBlob(r.cv, type), w, h: hh, scene: (src, full) => foundryScene(doc, ppc, src, full ? r.specs : [], full && leaves ? (x, len) => `@@${leafName(d, x, len, r.dim)}` : undefined) });
       }
-      const folder = [...store.folder.split("/").map((x) => x.trim()).filter((x) => x && x !== ".."), slug(whole.name)].join("/"), pics: File_[] = []; for (const o of outs) pics.push({ name: o.file, type: o.img.type, data: await base64(o.img) });
+      const folder = [...store.folder.split("/").map((x) => x.trim()).filter((x) => x && x !== ".."), slug(whole.name)].join("/"), pics: File_[] = []; for (const o of outs.flatMap((o) => o.stack ?? [o])) pics.push({ name: o.file, type: o.img.type, data: await base64(o.img) });
       const scenes = outs.map((o) => o.scene(`@@${o.file}`, true)), head = { folder, files: [...pics, ...files.values()] };
       // Mehrere Szenen tragen eine eigene Kennung: Ein älteres Makro meldet sich dann, statt nur die erste anzulegen
       const pack = new Blob([JSON.stringify(scenes.length > 1 ? { kind: "battlemap-foundry-set", version: 1, name: whole.name, start: sorted(whole).findIndex((l) => l.n === 0), ...head, scenes } : { kind: "battlemap-foundry", version: 1, ...head, scene: scenes[0] })], { type: "application/json" });
@@ -103,21 +113,22 @@ export function openExport(whole: MapDoc, want?: Scope) {
     const doc = whole, docs = shown(), some = (f: (d: MapDoc) => boolean) => docs.some(f), { w, h: hh } = sheet() ?? worldSize(doc.grid), max = limit(), ppc = Math.min(store.ppc, max);
     body.replaceChildren();
     if (result) {
-      const r = result, one = r.outs[0], many = r.outs.length > 1, path = [store.folder.trim().replace(/^\/+|\/+$/g, ""), file(one.name)].filter(Boolean).join("/"), scene = () => JSON.stringify(one.scene(path, false), null, 1), known = many ? "2" : "1";
+      const r = result, one = r.outs[0], many = r.outs.length > 1, pics = one.stack ?? (many ? r.outs : []), path = [store.folder.trim().replace(/^\/+|\/+$/g, ""), file(one.name)].filter(Boolean).join("/"), scene = () => JSON.stringify(one.scene(path, false), null, 1), known = many ? "2" : "1";
       const fresh = (Number(localStorage.getItem("makro")) || 0) < Number(known);
       const count = (n: number, a: string, b: string) => tr(`${n} ${n === 1 ? a : b}`), code = h("textarea", { rows: 5, readOnly: true, value: macroText(), "aria-label": "Makro", spellcheck: false });
       const stock = `${count(r.tiles, "bewegliches Tile", "bewegliche Tiles")}, ${count(r.lights, "Licht", "Lichter")}`, size = dec((r.pack.size / 1e6).toFixed(1));
       body.append(
-        h("p", null, many ? `Fertig: ${r.outs.length} Szenen, jedes Kartenbild mit ${one.w} × ${one.h} Pixeln, ${stock}. Das Paket hat ${size} MB.` : `Fertig: Kartenbild mit ${one.w} × ${one.h} Pixeln${doc.region ? `, ein Feld entspricht ${num(doc.region.per)} ${UNIT[doc.region.unit]}` : `, ${stock}`}. Das Paket hat ${size} MB.`),
-        h("div", { class: "row" }, h("button", { type: "button", class: "main", onclick: () => deliver(r.pack, `${slug(many ? doc.name : one.name)}.foundry.json`) }, "Foundry-Paket sichern"), many ? "" : h("button", { type: "button", onclick: () => deliver(one.img, file(one.name)) }, "Nur Bild sichern")),
-        many ? h("details", null, h("summary", null, "Nur Bilder sichern"), h("div", { class: "row" }, r.outs.map((o) => h("button", { type: "button", onclick: () => deliver(o.img, file(o.name)) }, raw(o.name))))) : "",
+        h("p", null, one.stack ? `Fertig: eine Szene mit ${one.stack.length} Ebenen, jedes Kartenbild mit ${one.w} × ${one.h} Pixeln, ${stock}, ${count(links().length, "Treppe", "Treppen")}. Das Paket hat ${size} MB.` : many ? `Fertig: ${r.outs.length} Szenen, jedes Kartenbild mit ${one.w} × ${one.h} Pixeln, ${stock}. Das Paket hat ${size} MB.` : `Fertig: Kartenbild mit ${one.w} × ${one.h} Pixeln${doc.region ? `, ein Feld entspricht ${num(doc.region.per)} ${UNIT[doc.region.unit]}` : `, ${stock}`}. Das Paket hat ${size} MB.`),
+        h("div", { class: "row" }, h("button", { type: "button", class: "main", onclick: () => deliver(r.pack, `${slug(many ? doc.name : one.name)}.foundry.json`) }, "Foundry-Paket sichern"), pics.length ? "" : h("button", { type: "button", onclick: () => deliver(one.img, file(one.name)) }, "Nur Bild sichern")),
+        pics.length ? h("details", null, h("summary", null, "Nur Bilder sichern"), h("div", { class: "row" }, pics.map((o) => h("button", { type: "button", onclick: () => deliver(o.img, file(o.name)) }, raw(o.name))))) : "",
         h("h3", null, "Karte in Foundry einlesen"),
         h("p", null, many ? "Klicke in Foundry auf das Makro „Battlemap einlesen“ und wähle das Paket. Es lädt alle Bilder hoch und legt je Geschoss eine Szene in einem gemeinsamen Ordner an." : "Klicke in Foundry auf das Makro „Battlemap einlesen“ und wähle das Paket. Es lädt alle Bilder hoch und legt eine neue Szene an."),
+        one.stack ? h("p", { class: "hint" }, "Betritt eine Figur eine Treppe, fragt Foundry nach dem Wechsel der Ebene.") : "",
         many && fresh && localStorage.getItem("makro") ? h("p", { class: "hint" }, "Für mehrere Szenen brauchst Du die neue Fassung des Makros. Ersetze den Text Deines alten Makros einmal durch diesen.") : "",
         h("details", { open: fresh }, h("summary", null, "Makro einmalig einrichten"),
           h("ol", null, h("li", null, "Kopiere das Makro."), h("li", null, "Klicke in Foundry auf einen leeren Platz der Makroleiste."), h("li", null, "Nenne es „Battlemap einlesen“, wähle den Typ „Skript“, füge den Text ein und speichere.")),
           code, h("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(macroText()); toast("Makro kopiert."); try { localStorage.setItem("makro", "2"); } catch { /* privates Fenster */ } } catch { code.select(); toast("Kopieren ist gesperrt. Der Text ist markiert, kopiere ihn von Hand."); } } }, "Makro kopieren")),
-        many ? "" : h("details", null, h("summary", null, "Ohne Makro importieren"),
+        pics.length ? "" : h("details", null, h("summary", null, "Ohne Makro importieren"),
           r.tiles ? h("p", null, "Auf diesem Weg fehlen die beweglichen Tiles. Stelle Möbel und Gegenstände vorher auf „Ins Bild“.") : null,
           r.leaves ? h("p", null, "Auch die Türblätter fehlen dann. Schalte vorher „Türen in Foundry beweglich“ aus.") : null,
           h("ol", null, h("li", null, "Lade das Bild im Dateibrowser von Foundry hoch, sodass es hier liegt: ", h("code", null, path)), h("li", null, "Lege eine neue, leere Szene an."), h("li", null, "Öffne das Kontextmenü der Szene, wähle „Daten importieren“ (Import Data) und nimm die Szenendatei.")),
@@ -129,8 +140,8 @@ export function openExport(whole: MapDoc, want?: Scope) {
     const bare = [...new Set(docs.flatMap((d) => d.items.map((i) => i.def)))].filter(lacking), night = docs.filter((d) => (filterOf(d)?.lum ?? 1) < 0.98);
     const go = h("button", { type: "button", class: "main", onclick: () => build(go) }, "Export erzeugen");
     body.append(
-      multi(doc) ? h("div", { class: "field" }, h("span", null, "Geschosse"), segmented<Scope>("Geschosse", [["one", "Nur dieses"], ["each", "Einzeln"], ["side", "Nebeneinander"]], scope, (v) => { scope = v; change(); }),
-        h("small", null, scope === "one" ? `Nur „${current(doc)!.name ?? tr(levelName(doc, current(doc)!))}“.` : scope === "each" ? `Ein Paket mit ${docs.length} Szenen, eine je Geschoss.` : "Eine Szene, angeordnet wie unter „Alle Geschosse anordnen“. Eine Wand um jedes Geschoss hält Blick und Licht zurück."),
+      multi(doc) ? h("div", { class: "field" }, h("span", null, "Geschosse"), h("select", { "aria-label": "Geschosse", onchange: (e: Event) => { scope = (e.target as HTMLSelectElement).value as Scope; change(); } }, ([["stack", "Übereinander, eine Szene mit Ebenen"], ["each", "Einzeln, je Geschoss eine Szene"], ["side", "Nebeneinander in einer Szene"], ["one", "Nur das gezeigte Geschoss"]] as [Scope, string][]).map(([k, t]) => h("option", { value: k, selected: k === scope }, t))),
+        h("small", null, scope === "stack" ? (links().length === 1 ? `${docs.length} Ebenen, verbunden durch 1 Treppe.` : links().length ? `${docs.length} Ebenen, verbunden durch ${links().length} Treppen.` : `${docs.length} Ebenen, aber noch keine Treppe. Setze eine, oder schalte bei einem Element „Verbindet Geschosse“ ein.`) : scope === "one" ? `Nur „${current(doc)!.name ?? tr(levelName(doc, current(doc)!))}“.` : scope === "each" ? `Ein Paket mit ${docs.length} Szenen, eine je Geschoss.` : "Eine Szene, angeordnet wie unter „Alle Geschosse anordnen“. Eine Wand um jedes Geschoss hält Blick und Licht zurück."),
         scope === "side" && new Set(docs.map((d) => d.dark ?? 0)).size > 1 ? h("small", null, "Die Geschosse sind verschieden dunkel. Eine Szene kennt nur einen Wert, es gilt der hellste.") : "") : "",
       h("div", { class: "field" }, h("span", null, "Pixel pro Feld"), segmented("Pixel pro Feld", [["70", "70"], ["100", "100"], ["140", "140"], ["200", "200"]], String(store.ppc), (v) => { store.ppc = Number(v); change(); }),
         h("small", null, `${Math.round(w * ppc)} × ${Math.round(hh * ppc)} Pixel`, store.ppc > max ? `, für dieses Gerät auf ${max} Pixel pro Feld begrenzt` : ""),

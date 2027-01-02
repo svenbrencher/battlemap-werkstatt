@@ -1,7 +1,9 @@
+import { tr } from "../shared/i18n";
 import { worldSize } from "./grid";
 import { lightKind, seeThrough } from "./lights";
 import { uid, type Door, type GridKind, type Light, type MapDoc, type Pt, type Wall } from "./types";
 import { moves } from "./render";
+import { outline, type Stair } from "./stairs";
 import { cutSegment, doorPose, segments, type DoorPose } from "./walls";
 
 /*
@@ -11,6 +13,9 @@ import { cutSegment, doorPose, segments, type DoorPose } from "./walls";
 const CORE = "14.371";
 const DEFAULT_LEVEL = "defaultLevel0000";
 const GRID_TYPE: Record<GridKind, number> = { none: 0, square: 1, hexR: 2, hexQ: 4 };
+
+/** Höhe eines Geschosses in Fuß. */
+const STOREY = 10;
 
 export interface FoundryWall {
   _id: string; c: [number, number, number, number];
@@ -88,6 +93,34 @@ export function foundryScene(doc: MapDoc, ppc: number, imagePath: string, tiles:
     flags: {},
     _stats: { coreVersion: CORE },
   };
+}
+
+export interface Floor { doc: MapDoc; name: string; src: string; tiles: TileSpec[] }
+/**
+ * Alle Geschosse übereinander in einer Szene, von unten nach oben. Jedes ist eine Ebene mit eigenem Bild, eigenen Wänden, Lichtern und Tiles.
+ * Die Ebenen sehen einander nicht, weil jedes Bild die ganze Fläche deckt. ground: Lage des Ausgangsgeschosses.
+ * Treppen sind Regionen mit „Change Level“. Sie liegen im Höhenband des unteren Geschosses und reichen mit topInclusive bis auf den Boden des oberen, so gehen sie in beide Richtungen.
+ */
+export function foundryStack(floors: Floor[], ground: number, links: Stair[], name: string, ppc: number, leaf?: (doc: MapDoc, d: Door, len: number) => string | undefined) {
+  const first = floors[0].doc, { w, h } = worldSize(first.grid), dark = Math.min(...floors.map((f) => f.doc.dark ?? 0));
+  const ids = floors.map((_, k) => (k === ground ? DEFAULT_LEVEL : uid())), base = (k: number) => (k - ground) * STOREY, walls: FoundryWall[] = [], lights: object[] = [], tiles: object[] = [];
+  floors.forEach((f, k) => {
+    const on = { levels: [ids[k]] }, up = { ...on, elevation: base(k) };
+    walls.push(...foundryWalls(f.doc.walls, f.doc.doors, ppc, leaf && ((d, len) => (moves(d) ? leaf(f.doc, d, len) : undefined))).map((x) => ({ ...x, ...on })));
+    lights.push(...foundryLights(f.doc.lights ?? [], ppc).map((x) => ({ ...x, ...up }))); tiles.push(...foundryTiles(f.tiles, ppc).map((x) => ({ ...x, ...up })));
+  });
+  const region = (label: string, color: string, levels: string[], low: number, high: number, topInclusive: boolean, shapes: Pt[][], type: string, system: object) => ({
+    _id: uid(), name: label, color, levels, elevation: { bottom: low, top: high, topInclusive }, shapes: shapes.map((p) => ({ type: "polygon", points: p.flatMap(([x, y]) => [Math.round(x * ppc), Math.round(y * ppc)]) })),
+    behaviors: [{ _id: uid(), name: "", type, system, disabled: false }],
+  });
+  const regions = links.map((s) => {
+    const seen = new Set<string>(), shapes = s.parts.map(outline).filter((p) => { const k = p.map(([x, y]) => `${Math.round(x * 20)},${Math.round(y * 20)}`).sort().join(); return !seen.has(k) && seen.add(k); });
+    return region(`${tr(s.name)}: ${floors.slice(s.low, s.high + 1).map((f) => f.name).join(" – ")}`, "#8ecbff", ids.slice(s.low, s.high + 1), base(s.low), base(s.high), true, shapes, "changeLevel", {});
+  });
+  // Die Szene kennt nur eine Dunkelheit. Dunklere Geschosse bekommen ihre eigene über eine Region.
+  floors.forEach((f, k) => { const own = f.doc.dark ?? 0; if (own > dark + 0.005) regions.push(region(`${tr("Dunkelheit")}: ${f.name}`, "#3d3a5c", [ids[k]], base(k), base(k + 1), false, [[[0, 0], [w, 0], [w, h], [0, h]]], "adjustDarknessLevel", { mode: 0, modifier: Math.round(own * 100) / 100 })); });
+  return { ...foundryScene({ ...first, name, walls: [], doors: [], lights: [], dark }, ppc, ""),
+    levels: floors.map((f, k) => ({ _id: ids[k], name: f.name, sort: k, elevation: { bottom: base(k), top: base(k + 1) }, background: { src: f.src, color: "#1b2328" }, visibility: { levels: [] as string[] } })), walls, lights, tiles, regions };
 }
 
 /** Kürzt eine Strecke auf das Rechteck von 0,0 bis w,h. */
