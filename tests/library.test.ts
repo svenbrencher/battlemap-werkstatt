@@ -22,6 +22,7 @@ describe("Gliederung", () => {
   it("keine Unterablage und kein Thema ist leer, alle Kürzel sind bekannt", () => {
     for (const s of Object.values(SUBS).flat()) expect(std.filter((p) => p.sub === s).length, s).toBeGreaterThan(1);
     for (const t of codes) expect(std.filter((p) => p.themes!.includes(t)).length, t).toBeGreaterThan(5);
+    for (const t of ["bad", "stern", "laden"]) expect(std.filter((p) => p.themes!.includes(t)).length, t).toBeGreaterThan(50);
     expect(std.flatMap((p) => p.themes!).filter((t) => !codes.includes(t))).toEqual([]); expect(twice(codes)).toEqual([]);
   });
   it("Kreaturen liegen auf ihrer Ebene, alle anderen nicht", () => { for (const p of std) expect(p.layer === "creatures", p.id).toBe(LAYERS[p.cat] === "creatures"); });

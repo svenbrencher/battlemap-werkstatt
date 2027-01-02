@@ -7,7 +7,7 @@ import type { Item, MapDoc, Pt } from "./types";
  * Treppen, Leitern und Luken. Ein Schalter am Element sagt, ob es Geschosse verbindet. Solange niemand ihn anfasst, entscheidet der Name.
  * Wohin es führt, ergibt sich aus der Lage: Liegt darüber oder darunter auch eine Treppe, gehören beide zusammen.
  */
-const UPWARD = /treppe|stiege|leiter|falltür|luke|stair|ladder|trapdoor/i, FALSE = /begleiter|leiterwagen/gi, DOWNWARD = /falltür|luke|keller|trapdoor|cellar/i;
+const UPWARD = /treppe|stiege|leiter|falltür|luke|stair|ladder|trapdoor/i, FALSE = /begleiter|leiterwagen|rollleiter|beckentreppe|rolling ladder/gi, DOWNWARD = /falltür|luke|keller|trapdoor|cellar/i;
 const nameOf = (i: Item) => (prop(i.def)?.name ?? "").replace(FALSE, "");
 /** Vorgabe nach dem Namen. Eine Figur namens Luke ist keine Luke. */
 export const stairLike = (i: Item) => i.layer !== "creatures" && UPWARD.test(nameOf(i));

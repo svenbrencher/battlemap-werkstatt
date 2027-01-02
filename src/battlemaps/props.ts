@@ -5,6 +5,7 @@ import { BUILDING } from "./stock/building";
 import { CREATURES } from "./stock/creatures";
 import { at, barrelTop, BLUE, books, box, candle, chair, circ, conifer, crate, eyes, fire, flame, G, GOLD, halo, ink, INK, IRON, leafTree, line, LINEN, lump, oval, planks, poly, RED, rock, S1, S2, S3, token, W1, W2, W3 } from "./stock/draw";
 import { NATURE } from "./stock/nature";
+import { PLACES } from "./stock/places";
 import { THINGS } from "./stock/things";
 import { catOf, PLACED } from "./taxonomy";
 import type { Item, LightKind } from "./types";
@@ -123,7 +124,7 @@ PROPS.push(
 for (const [id, glow] of [["campfire", "fire"], ["hearth", "fire"], ["mushrooms", "fungus"]] as const) PROPS.find((p) => p.id === id)!.glow = glow;
 
 for (const p of PROPS) { const q = PLACED[p.id]; if (q) { p.sub = q[0]; p.cat = catOf(q[0])!; p.themes = q[1].split(" ").filter(Boolean); } }
-PROPS.push(...BUILDING, ...THINGS, ...NATURE, ...CREATURES, ...REGION_PROPS);
+PROPS.push(...BUILDING, ...THINGS, ...NATURE, ...CREATURES, ...PLACES, ...REGION_PROPS);
 
 const byId = new Map(PROPS.map((p) => [p.id, p]));
 /** Eigene Elemente, geladen aus dem Browserspeicher. */
