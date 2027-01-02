@@ -38,7 +38,7 @@ export const PRESETS: Preset[] = [
     .put("sarcophagus", 2.5, 4).put("sarcophagus", 4.5, 4).put("sarcophagus", 6.5, 4).put("rubble", 2, 7).put("bones", 6, 6.8, 30)
     .put("stairs", 4, 13).put("barrel", 8.4, 14.3).put("chest", 21, 13.3, 90).put("gold", 19.8, 13.7).put("web", 15, 12.6)
     .put("k-skeleton", 13.5, 5.5).put("k-skeleton", 18.5, 3.5) },
-  { id: "cave", name: "Höhle", text: "Unterreich, Mine, Drachenhort", base: "rock", paint: "cave", floor: "cave", wall: "cave", cat: "Natur", build: (p) => p
+  { id: "cave", name: "Höhle", text: "Unterreich, Mine, Drachenhort", base: "rock", paint: "cave", floor: "cave", wall: "cave", cat: "Gelände", build: (p) => p
     .brush("cave", 6.5, [4, 5], [6, 4.5], [7.5, 6]).brush("cave", 3, [7, 6], [11, 8.5], [14, 7.5]).brush("cave", 8.5, [16, 7], [18.5, 8.5]).brush("cave", 4.5, [5, 12.5], [8, 13]).brush("cave", 2.4, [6, 7], [5.5, 10], [6, 12]).brush("cave", 2.6, [8, 13], [12, 13.5], [16, 11])
     .brush("water", 3, [18, 5.5], [20, 7.5], [19.5, 10]).brush("chasm", 1.7, [9.5, 7.2], [11.4, 9.2])
     .put("stalagmite", 3, 3.4).put("stalagmite", 14, 5.2).put("stalagmite", 7.8, 14.2).put("mushrooms", 5.4, 6.6).put("mushrooms", 16.4, 10.6, 60).put("mushrooms", 4, 13.4).put("crystal", 6.8, 3.4).put("crystal", 15.4, 4.4, 40).put("rock-s", 12.4, 13.4).put("rock-l", 3.2, 6.2, 20)
@@ -50,7 +50,7 @@ export const PRESETS: Preset[] = [
     .put("fountain", 12, 5.5).put("cart", 9.2, 10, 15).put("crates", 15, 10).put("barrels", 13, 11.2).put("boat", 13.2, 14.4, 80).put("sacks", 16.6, 11.2)
     .put("bed", 2, 2.5).put("table-s", 5, 2.6).put("bar", 20, 2.2).put("shelf", 20, 1.4).put("crate", 2, 8.6).put("crate", 3, 8.4, 12).put("table", 20.6, 10, 0).put("well", 8.5, 2.5).put("tree-birch", 14.8, 2.2)
     .put("k-guard", 9, 6.5).put("k-npc", 14.4, 7.5).put("k-hero", 11, 8.8) },
-  { id: "interior", name: "Innenraum", text: "Taverne, Villa, Magierturm", base: "grass", paint: "planks", floor: "planks", wall: "stone", cat: "Möbel", build: (p) => p
+  { id: "interior", name: "Innenraum", text: "Taverne, Villa, Magierturm", base: "grass", paint: "planks", floor: "planks", wall: "stone", cat: "Inneneinrichtung", build: (p) => p
     .floor("dirt", 10, 14, 2, 14).room("planks", "stone", 3, 2, 13, 12).room("flagstone", "stone", 16, 2, 5, 5).room("planks", "stone", 16, 7, 5, 7)
     .door(11, 14, "double", 2).door(16, 4.5).door(16, 10.5).door(3, 5, "window").door(3, 10, "window").door(21, 10, "window").door(6, 14, "window")
     .put("hearth", 9.5, 2.65).put("bar", 14.4, 5, 90).put("shelf", 15.6, 5, 90)
@@ -60,7 +60,7 @@ export const PRESETS: Preset[] = [
     .put("barrel", 20.4, 2.7).put("barrel", 20.4, 3.6).put("crate", 19.4, 2.7).put("cauldron", 17.6, 5.9).put("sacks", 17, 2.8).put("bed", 20.4, 8.2).put("bed", 18.6, 8.2).put("wardrobe", 18, 13.6, 180).put("chest", 20.4, 12.6, 90)
     .put("tree-oak", 1, 14.5).put("bush", 22.3, 4.4).put("tree-birch", 23, 13.4).put("bush", 7.5, 15.1)
     .put("k-npc", 13.2, 5).put("k-hero", 9, 12.2) },
-  { id: "wild", name: "Wildnis", text: "Wald, Fluss, Hochland", base: "grass", paint: "forest", floor: "dirt", wall: "hedge", cat: "Natur", build: (p) => p
+  { id: "wild", name: "Wildnis", text: "Wald, Fluss, Hochland", base: "grass", paint: "forest", floor: "dirt", wall: "hedge", cat: "Vegetation", build: (p) => p
     .brush("forest", 7, [1, 1], [5, 2], [3, 7]).brush("forest", 6, [20, 13], [23, 10], [24, 15]).brush("forest", 5, [2, 15], [6, 14.5])
     .brush("water", 2.7, [14, -14], [15.5, -4], [14, 1], [11.5, 5], [13, 9], [11, 13], [12, 18], [10, 30])
     .brush("dirt", 1.6, [-24, 8], [-6, 11], [0, 10.4], [6, 9.6], [12, 7.6], [18, 7], [24, 4.4], [34, 5], [48, 2]).floor("planks", 10.7, 6.7, 3.2, 1.9)

@@ -32,7 +32,7 @@ const glowName = (n: string) => (/pilz|kristall/i.test(n) && !/leucht|glüh|glow
 export const lightFor = (name: string): LightKind | null => FIRE.find(([r]) => r.test(name.toLowerCase()))?.[1] ?? null;
 /** Lichter für alle leuchtenden Elemente, die noch keines haben. */
 export function missingLights(doc: MapDoc): Light[] {
-  return doc.items.flatMap((i: Item) => { const d = prop(i.def), k = d && i.layer !== "creatures" ? (d.glow ?? lightFor(d.name)) : null; return k && !(doc.lights ?? []).some((l) => l.item === i.id || Math.hypot(l.x - i.x, l.y - i.y) < 0.8) ? [{ ...makeLight(k, offWall(doc.walls, [i.x, i.y])), item: i.id }] : []; });
+  return doc.items.flatMap((i: Item) => { const d = prop(i.def), k = d && i.layer !== "creatures" ? (d.glow ?? (isOwn(d.id) || d.sub === "Kristalle und Erze" ? lightFor(d.name) : null)) : null; return k && !(doc.lights ?? []).some((l) => l.item === i.id || Math.hypot(l.x - i.x, l.y - i.y) < 0.8) ? [{ ...makeLight(k, offWall(doc.walls, [i.x, i.y])), item: i.id }] : []; });
 }
 
 /** Lässt eine Wand Licht und Blicke durch? Foundry kennt keine Wandhöhe, deshalb entscheidet das die Art der Wand. */

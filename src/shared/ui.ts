@@ -1,7 +1,7 @@
 import { tr } from "./i18n";
 
 /** Attribute, die vorgelesen oder angezeigt werden. */
-const SPOKEN = new Set(["aria-label", "title", "placeholder", "alt", "aria-valuetext"]);
+const SPOKEN = new Set(["label", "aria-label", "title", "placeholder", "alt", "aria-valuetext"]);
 type Kid = Node | string | null | undefined | false;
 /** Kleiner DOM-Baukasten; Text landet immer als Textknoten, nie als HTML. Text der App wird dabei übersetzt, Eigennamen gehen als raw() hinein. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> | null, ...kids: (Kid | Kid[])[]): HTMLElementTagNameMap[K] {

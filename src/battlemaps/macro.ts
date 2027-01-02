@@ -32,6 +32,17 @@ try {
     if (!res || !res.path) throw new Error("Hochladen von " + f.name + " ist fehlgeschlagen.");
     paths[f.name] = res.path;
   }
+  // Jede Art von Figur bekommt einmal einen Akteur. Beim nächsten Paket wird er wiedergefunden, auch wenn er umbenannt oder verschoben ist.
+  const wanted = paket.actors ?? [];
+  if (wanted.length && typeof Actor !== "undefined" && game.actors) {
+    const types = Actor.TYPES ?? [], type = types.includes("npc") ? "npc" : types.find((t) => t !== "base");
+    const known = (a) => a.flags?.world?.battlemap, fresh = wanted.filter((w) => !game.actors.find((a) => known(a) === w.key));
+    if (fresh.length) {
+      const shelf = game.folders.find((f) => f.type === "Actor" && f.flags?.world?.battlemap) ?? await Folder.create({ name: "Battlemap-Figuren", type: "Actor", flags: { world: { battlemap: true } } });
+      await Actor.createDocuments(fresh.map((w) => ({ name: w.name, type, folder: shelf.id, img: paths[w.src], flags: { world: { battlemap: w.key } }, prototypeToken: { name: w.name, width: w.size, height: w.size, disposition: w.side, texture: { src: paths[w.src] } } })));
+    }
+    for (const w of wanted) paths["akteur:" + w.key] = game.actors.find((a) => known(a) === w.key)?.id ?? null;
+  }
   const list = paket.scenes ?? [paket.scene], made = [];
   const group = list.length > 1 ? await Folder.create({ name: paket.name, type: "Scene" }) : null;
   for (const one of list) {
@@ -49,6 +60,6 @@ try {
   ui.notifications.error("Battlemap: " + e.message, { permanent: true });
 }
 `;
-const TEXTS = ["Nur die Spielleitung kann Karten einlesen.", "Battlemap einlesen", "Wähle das Foundry-Paket aus der Battlemap-Werkstatt.", "Einlesen", "Das ist kein Foundry-Paket aus der Battlemap-Werkstatt.", "Bilder werden hochgeladen.", "Hochladen von", "ist fehlgeschlagen.", "Die Szene", "ist fertig.", "Szenen sind fertig."];
+const TEXTS = ["Nur die Spielleitung kann Karten einlesen.", "Battlemap einlesen", "Wähle das Foundry-Paket aus der Battlemap-Werkstatt.", "Einlesen", "Das ist kein Foundry-Paket aus der Battlemap-Werkstatt.", "Bilder werden hochgeladen.", "Hochladen von", "ist fehlgeschlagen.", "Die Szene", "ist fertig.", "Szenen sind fertig.", "Battlemap-Figuren"];
 /** Das Makro mit Meldungen in der Sprache der App. */
 export const macroText = () => TEXTS.reduce((m, t) => m.replace(new RegExp(`(["> ])${t.replace(/[.]/g, "\\.")}(?=[" <])`, "g"), (_, a) => a + tr(t).replace(/["\\]/g, "")), MACRO);

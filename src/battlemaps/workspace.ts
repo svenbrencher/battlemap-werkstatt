@@ -9,9 +9,10 @@ import { Editor, type Settings, type Tool } from "./editor";
 import { openPicture } from "./picture";
 import { openExport } from "./exporting";
 import { openFloorImport } from "./floors";
-import { find, lackMark, nothing, openLibrary, tagRow, viewPicker, type Entry, type Filter } from "./library";
+import { thumb } from "./thumbs";
+import { find, lackMark, nothing, openLibrary, chipRow, viewPicker, type Entry, type Filter } from "./library";
 import { PRESETS } from "./presets";
-import { prop, sprite, type PropDef } from "./props";
+import { prop, type PropDef } from "./props";
 import { LIGHTS, lightKind, missingLights } from "./lights";
 import { drawRoute, isText, lineLength, num, ROUTES, routeLine, TEXTS, UNIT } from "./region";
 import { PACES, travel, TRIPS, tripOf } from "./travel";
@@ -242,7 +243,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     const q = dialog(title, h("form", { class: "stack", onsubmit: async (e: Event) => { e.preventDefault(); const v = field.value.trim(); if (!v) return; try { await on(v); q.close(); syncSoon(); toast(done); } catch { toast("Speichern klappt nicht. Vielleicht ist der Speicher voll."); } } }, h("label", { class: "field" }, h("span", null, "Name der Vorlage"), field), h("div", { class: "row" }, h("button", { type: "submit", class: "main" }, "Sichern"), h("button", { type: "button", onclick: () => q.close() }, "Abbrechen"))));
     field.focus();
   }
-  const keepTemplate = () => askName("Als Vorlage sichern", "", "Gesichert. Du findest sie unter „Elemente“ bei „Meine Vorlagen“.", async (v) => { const t = ed.template(v); if (t) { await saveTemplate(t); lib.view = "cat:Vorlagen"; lib.query = lib.tag = ""; } });
+  const keepTemplate = () => askName("Als Vorlage sichern", "", "Gesichert. Du findest sie unter „Elemente“ bei „Meine Vorlagen“.", async (v) => { const t = ed.template(v); if (t) { await saveTemplate(t); lib.view = "cat:Vorlagen"; lib.query = lib.tag = lib.sub = ""; } });
   /** Umbenennen und Löschen für die gewählte Vorlage. */
   function templateRow(t: Template) {
     return h("div", { class: "opts tplrow" }, h("strong", null, raw(t.name)), h("button", { type: "button", onclick: () => askName("Vorlage umbenennen", t.name, "Umbenannt.", async (v) => { await saveTemplate({ ...t, name: v, at: Date.now() }); panelView(); }) }, "Umbenennen"),
@@ -329,7 +330,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     }
     if (set.tool === "library") {
       const t = templates.get(set.stamp ?? "");
-      kids.push(bar(lib, "Elemente suchen"), t ? templateRow(t) : false, tagRow(lib, repaint) ?? false, lib.view === "cat:Lampen" && glowBox(), tiles(...found()));
+      kids.push(bar(lib, "Elemente suchen"), t ? templateRow(t) : false, chipRow(lib, repaint), lib.view === "cat:Beleuchtung" && glowBox(), tiles(...found()));
     }
     if (set.tool === "layers") {
       kids.push(h("ul", { class: "layers" }, layersOf(ed.doc).map((l) => { const s = layerState(ed.doc, l.id), put = (p: Partial<typeof s>) => { ed.sel = null; ed.patch({ layers: { ...ed.doc.layers, [l.id]: { ...s, ...p } } }); };
@@ -378,7 +379,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
 
   /** Ablage, Suche und der Weg in die ganze Bibliothek. */
   function bar(f: Filter, hint: string) {
-    const search = h("input", { type: "search", placeholder: hint, "aria-label": hint, value: f.query, oninput: () => { f.query = search.value; const t = panel.querySelector(".tiles")!; f.floors ? repaint() : t.replaceChildren(...found()); if (f.floors) { const n = panel.querySelector<HTMLInputElement>("input[type=search]")!; n.focus(); n.setSelectionRange(n.value.length, n.value.length); } } });
+    const search = h("input", { type: "search", placeholder: hint, "aria-label": hint, value: f.query, oninput: () => { f.query = search.value; const t = panel.querySelector(".tiles")!; if (!f.floors) { f.sub = ""; panel.querySelector(".chips")?.replaceWith(chipRow(f, repaint)); } f.floors ? repaint() : t.replaceChildren(...found()); if (f.floors) { const n = panel.querySelector<HTMLInputElement>("input[type=search]")!; n.focus(); n.setSelectionRange(n.value.length, n.value.length); } } });
     const set0 = f.view.startsWith("set:") && !f.query ? f.view.slice(4) : null;
     return h("div", { class: "lib" }, viewPicker(f, panelView), search, set0 && h("button", { type: "button", class: "ico", "aria-label": "Set bearbeiten", title: "Set bearbeiten", onclick: () => openSet(set0, () => { panelView(); ed.refresh(); drawActions(); }) }, icon("edit")),
       h("button", { type: "button", class: "ico accent", "aria-label": "Ganze Bibliothek", title: "Ganze Bibliothek", onclick: () => browse(f) }, icon("grid")));
@@ -388,7 +389,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
     sheets: (ids, label) => openSheets({ doc: ed.doc, given: { label, ids } }), looks: () => openLooks({ doc: ed.doc }),
     pic: (e) => (f.floors ? swatch(e.id as TerrainId) : picOf(e)),
     pick: (e) => { if (f.floors) { set.paint = e.id as TerrainId; panelView(); } else choose(e); } });
-  const importProps = () => openImport((id) => { lib.view = `set:${id}`; lib.query = lib.tag = ""; if (set.tool === "library") panelView(); });
+  const importProps = () => openImport((id) => { lib.view = `set:${id}`; lib.query = lib.tag = lib.sub = ""; if (set.tool === "library") panelView(); });
   const importFloor = () => openFloorImport((id) => { floor.view = "eigene"; floor.query = floor.tag = ""; set.paint = id as TerrainId; if (set.tool === "ground") panelView(); });
   const add = () => h("button", { type: "button", class: "tile add", onclick: importProps }, icon("plus"), "Importieren");
   const addFloor = () => h("button", { type: "button", class: "tile add", onclick: importFloor }, icon("plus"), "Importieren");
@@ -401,11 +402,7 @@ export function workspace(root: HTMLElement, doc: MapDoc, home: () => void) {
   }
 
   const picOf = (e: { id: string }) => { const t = templates.get(e.id); return t ? templatePic(t) : preview(prop(e.id)!); };
-  function preview(p: PropDef): HTMLCanvasElement {
-    const c = h("canvas", { width: 144, height: 144 }), x = c.getContext("2d")!, s = sprite(p, p.w > 2 || p.h > 2 ? 80 : 160), k = 136 / Math.max(s.w, s.h, 1.1);
-    x.imageSmoothingQuality = "high"; x.drawImage(s.img, 72 - (s.w * k) / 2, 72 - (s.h * k) / 2, s.w * k, s.h * k); return c;
-  }
-
+  const preview = (p: PropDef) => thumb(p);
   /** Antippen wählt das Element zum Stempeln, Ziehen legt es direkt auf die Karte. */
   function propTile(p: Entry): HTMLElement {
     const b = h("button", { type: "button", class: "tile prop", "aria-pressed": String(set.stamp === p.id) }, picOf(p), isTemplate(p.id) ? raw(p.name) : p.name, lacking(p.id) && lackMark());

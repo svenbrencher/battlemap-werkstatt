@@ -1,5 +1,6 @@
 import { tr } from "../shared/i18n";
 import { ownCats } from "./assets";
+import { SUBS } from "./taxonomy";
 import { active, countOf, cropped, drawSheet, dropLook, dropSkins, extent, hasSkin, isRegional, isTemplate, everything, knownSheets, likeness, look, looks, makeSheets, newLook, rememberSheets, sameSheet, saveLooks, setActive, SHEET_H, SHEET_W, skinKey, styleable, join, total, type Look, type Sheet, type Skin } from "./looks";
 import { allParts, EDGE, kindOf, LAP, part, SPAN, usedParts } from "./parts";
 import { commonPrompt } from "./prompts";
@@ -82,7 +83,7 @@ export function openSheets(o: Scope) {
   const body = h("div", { class: "stack" }), d = dialog("Spritesheets ausgeben", body); d.classList.add("wide");
   const pool = (): string[] => {
     const all = everything();
-    return (scope === "given" ? o.given!.ids : scope === "map" ? usedParts(o.doc!) : scope === "all" ? all.filter((p) => !isRegional(p.id)).map((p) => p.id) : scope === "region" ? all.filter((p) => isRegional(p.id)).map((p) => p.id) : all.filter((p) => p.cat === scope.slice(4)).map((p) => p.id)).filter((i) => styleable(i) && !!part(i) && part(i)!.name !== "Fehlendes Element");
+    return (scope === "given" ? o.given!.ids : scope === "map" ? usedParts(o.doc!) : scope === "all" ? all.filter((p) => !isRegional(p.id)).map((p) => p.id) : scope === "region" ? all.filter((p) => isRegional(p.id)).map((p) => p.id) : all.filter((p) => p.cat === scope.slice(4) || p.sub === scope.slice(4)).map((p) => p.id)).filter((i) => styleable(i) && !!part(i) && part(i)!.name !== "Fehlendes Element");
   };
   const cats = [...new Set([...allParts().map((p) => p.cat), ...CATEGORIES, ...REGION_CATEGORIES, ...ownCats(false)])].filter((c) => everything().some((p) => p.cat === c));
   async function draw() {
@@ -101,7 +102,7 @@ export function openSheets(o: Scope) {
     body.replaceChildren(
       h("div", { class: "two" }, h("label", { class: "field" }, h("span", null, "Stil"), h("select", { onchange: (e: Event) => { style = (e.target as HTMLSelectElement).value; void draw(); } }, looks().map((x) => h("option", { value: x.id, selected: x.id === style }, x.name)))),
         h("label", { class: "field" }, h("span", null, "Umfang"), h("select", { onchange: (e: Event) => { scope = (e.target as HTMLSelectElement).value; void draw(); } },
-          o.given && opt("given", o.given.label), o.doc && opt("map", "Von dieser Karte"), opt("all", "Alles für Battlemaps"), opt("region", "Alles für Regionalkarten"), h("optgroup", { label: "Ablagen" }, cats.map((c) => opt(`cat:${c}`, c)))))),
+          o.given && opt("given", o.given.label), o.doc && opt("map", "Von dieser Karte"), opt("all", "Alles für Battlemaps"), opt("region", "Alles für Regionalkarten"), h("optgroup", { label: "Ablagen" }, cats.map((c) => opt(`cat:${c}`, c))), ...CATEGORIES.map((c) => h("optgroup", { label: c }, SUBS[c].map((t) => opt(`cat:${t}`, t))))))),
       segmented("Welche", [["miss", `Fehlende (${miss.length})`], ["all", `Alle (${ids.length})`]], only ? "miss" : "all", (v) => { only = v === "miss"; void draw(); }),
       ...(!use.length ? [h("p", null, !ids.length ? "Hier gibt es nichts umzuwandeln." : `Im Stil „${l.name}“ fehlt hier nichts mehr.`)] : [
         h("ol", null, h("li", null, "Sichere die Bögen und kopiere den Prompt. Er gilt für alle Bögen."), h("li", null, "Lade mehrere Bögen zusammen in Gemini hoch, etwa drei auf einmal, und füge den Prompt ein. Seitenverhältnis 4:3."), h("li", null, "Lies alle Ergebnisse hier in einem Rutsch wieder ein. Die Werkstatt erkennt, zu welchem Bogen sie gehören.")),

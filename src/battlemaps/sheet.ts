@@ -1,7 +1,7 @@
 import { german, tr } from "../shared/i18n";
-import { assets, layerFor, removeAsset, saveAssets, type Asset } from "./assets";
+import { assets, catNow, layerFor, removeAsset, saveAssets, standard, type Asset } from "./assets";
 import { catSelect, splitTags, usedOn } from "./library";
-import { CATEGORIES, PROPS, type Category } from "./props";
+import { PROPS, type Category } from "./props";
 import { sheetPrompt, THEMES } from "./prompts";
 import { castOf, cutout, extract, findBackdrop, segment, uncast, type Backdrop, type Edits, type Part, type Line, type Pixels, type Segments } from "./slice";
 import { isOwnFloor } from "./textures";
@@ -19,15 +19,18 @@ const shown = () => memo.text.split("\n").map(tr).join("\n");
 const lines = () => shown().split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 16);
 
 const KEYS: [RegExp, Category, number][] = [
-  [/fackel/, "Lampen", 0.7], [/stehlampe|kronleuchter|laternenpfahl|kohlebecken|feuerschale/, "Lampen", 1], [/leuchter|laterne|lampe|lampion|kerze/, "Lampen", 0.6], [/leucht\w*pilz|leucht\w*kristall/, "Lampen", 1],
-  [/amboss|feuer|topf|kessel|fass|kette/, "Gegenstände", 1],
-  [/zelt/, "Gegenstände", 3], [/boot|kahn/, "Gegenstände", 3], [/kran/, "Bauteile", 3], [/ritual|kreis aus/, "Bauteile", 3], [/sarkophag|sarg|altar/, "Bauteile", 2], [/säule|grabstein|statue|wegweiser|ofen/, "Bauteile", 1],
-  [/baum(?!stumpf)|stamm/, "Natur", 3], [/fels|busch|stumpf|pflanze|pilz|farn/, "Natur", 1], [/teppich|fell/, "Möbel", 2], [/lang\w* .*tisch|theke|tafel/, "Möbel", 3], [/tisch|werkbank|bank|regal|bett/, "Möbel", 2], [/stuhl|hocker/, "Möbel", 0.75], [/schrank|thron/, "Möbel", 1],
-  [/kiste|truhe|fass|sack|kessel|käfig|puppe|bottich|amboss|blasebalg|feuer|kiste|topf\b|haufen|schwein|ständer|stapel|rolle\b|netz/, "Gegenstände", 1], [/karren|wagen/, "Gegenstände", 2], [/kugel|buch|bücher|urne|laute|mörser|schriftrolle|barren|schild|globus|rucksack|tau\b|anker|schwert/, "Gegenstände", 0.5],
+  [/fackel|feuerschale/, "Fackeln und Feuerschalen", 0.7], [/kronleuchter/, "Kerzen und Leuchter", 1], [/stehlampe|laternenpfahl/, "Laternen", 1], [/kohlebecken|lagerfeuer/, "Feuerstellen", 1], [/leuchter|kerze/, "Kerzen und Leuchter", 0.6], [/laterne|lampe|lampion/, "Laternen", 0.6], [/leucht\w*pilz|leucht\w*kristall/, "Magisches Licht", 1],
+  [/topf|kessel/, "Küche und Haushalt", 1], [/fass|truhe|kiste/, "Behälter", 1], [/amboss/, "Werkzeug", 1], [/kette/, "Kerker und Folter", 1], [/feuer/, "Feuerstellen", 1],
+  [/zelt/, "Reise und Lager", 3], [/boot|kahn|floß|kanu/, "Boote", 3], [/schiff/, "Schiffe und Schiffsteile", 5], [/kran/, "Hebel und Mechanik", 3], [/ritual|kreis aus/, "Magische Kreise und Runen", 3], [/altar/, "Kultobjekte", 2], [/sarkophag|sarg/, "Gräber und Grüfte", 2], [/grabstein/, "Gräber und Grüfte", 1], [/säule|statue/, "Säulen und Statuen", 1], [/ofen|kamin/, "Kamine und Öfen", 1], [/wegweiser/, "Reise und Lager", 1],
+  [/treppe|leiter(?!wagen)/, "Treppen und Leitern", 2], [/brunnen|becken/, "Brunnen und Becken", 2], [/brücke|steg\b/, "Brücken und Stege", 3],
+  [/baum(?!stumpf)|stamm/, "Laubbäume", 3], [/stumpf/, "Tote Bäume und Stümpfe", 1], [/fels/, "Felsen", 1], [/busch|hecke/, "Büsche und Hecken", 1], [/pilz/, "Pilze", 1], [/pflanze|farn|blume/, "Blumen und Kräuter", 1],
+  [/teppich|fell/, "Teppiche und Vorhänge", 2], [/theke/, "Theken und Ladeneinrichtung", 3], [/lang\w* .*tisch|tafel/, "Tische", 3], [/tisch|werkbank/, "Tische", 2], [/regal/, "Schränke und Regale", 2], [/bett/, "Betten", 2], [/bank/, "Sitzmöbel", 2], [/stuhl|hocker/, "Sitzmöbel", 0.75], [/schrank/, "Schränke und Regale", 1], [/thron/, "Sitzmöbel", 1],
+  [/sack|bottich|stapel/, "Behälter", 1], [/käfig/, "Kerker und Folter", 1], [/schwein/, "Haus- und Reittiere", 1], [/puppe|ständer/, "Waffen und Rüstungen", 1], [/blasebalg/, "Werkzeug", 1], [/haufen|rolle\b|netz/, "Gegenstände", 1], [/karren|wagen/, "Karren und Wagen", 2],
+  [/schwert|schild/, "Waffen und Rüstungen", 0.5], [/buch|bücher|schriftrolle|globus/, "Bücher und Schriften", 0.5], [/mörser/, "Alchemie", 0.5], [/barren/, "Schätze", 0.5], [/laute/, "Instrumente und Spiele", 0.5], [/rucksack|tau\b/, "Reise und Lager", 0.5], [/anker/, "Schiffe und Schiffsteile", 1], [/kugel|urne/, "Gegenstände", 0.5],
 ];
 /** Schätzt Kategorie und Länge aus dem Namen; beides bleibt änderbar. */
 export function guess(name: string): { cat: Category; size: number } {
-  const n = german(name).toLowerCase(), p = PROPS.find((q) => q.name.toLowerCase() === n); if (p) return { cat: p.cat, size: Math.max(p.w, p.h) };
+  const n = german(name).toLowerCase(), p = PROPS.find((q) => q.name.toLowerCase() === n); if (p) return { cat: p.sub ?? p.cat, size: Math.max(p.w, p.h) };
   const k = KEYS.find(([r]) => r.test(n)); return k ? { cat: k[1], size: k[2] } : { cat: "Gegenstände", size: 1 };
 }
 
@@ -163,14 +166,14 @@ export function openImport(done: (set: string) => void) {
 
 const SIZES = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
 function naming(list: Asset[], fresh: boolean, note: string, save: (l: Asset[]) => Promise<void>, titled = true, ...more: HTMLElement[]): HTMLElement[] {
-  const draft = list.map((a) => ({ ...a })), gone = new Set<string>();
+  const draft = list.map((a) => ({ ...a, cat: catNow(a) })), gone = new Set<string>();
   const cards = draft.map((a) => {
     let own = !fresh; const floor = isOwnFloor(a.id);
     const long = () => (floor ? a.w : Math.max(a.w, a.h)), sizes = () => (SIZES.some((s) => Math.abs(s - long()) < 0.01) ? SIZES : [...SIZES, long()].sort((x, y) => x - y));
     const fill = () => { if (cat.value !== a.cat) cat.value = a.cat; size.replaceChildren(...sizes().map((s) => h("option", { value: String(s), selected: Math.abs(s - long()) < 0.01 }, `${String(Math.round(s * 100) / 100).replace(".", ",")}`))); };
     const scale = (s: number) => { const k = s / long(); a.w *= k; a.h *= k; };
     const name = h("input", { type: "text", value: a.name, maxLength: 60, "aria-label": "Name", onchange: () => { a.name = name.value.trim() || a.name; name.value = a.name; if (!own) { const g = guess(a.name); a.cat = g.cat; scale(g.size); fill(); } } });
-    const cat = catSelect(a.cat, floor, (v) => { const { layer: _, ...o } = a, rest: Partial<Asset> = o; if (!CATEGORIES.includes(v) && !floor) rest.layer = layerFor(a); delete a.layer; Object.assign(a, rest, { cat: v }); own = true; });
+    const cat = catSelect(a.cat, floor, (v) => { const { layer: _, ...o } = a, rest: Partial<Asset> = o; if (!standard(v) && !floor) rest.layer = layerFor(a); delete a.layer; Object.assign(a, rest, { cat: v }); own = true; });
     const size = h("select", { "aria-label": "Länge der längsten Seite", onchange: () => { scale(Number(size.value)); own = true; } });
     fill();
     const card: HTMLElement = h("li", null, h("img", { src: a.src, alt: "", draggable: false }), h("div", null, name, h("div", { class: "pair" }, cat, size)), h("button", { type: "button", class: "ico", "aria-label": `${a.name} entfernen`, onclick: () => { gone.has(a.id) ? gone.delete(a.id) : gone.add(a.id); card.classList.toggle("gone", gone.has(a.id)); } }, icon("trash")));

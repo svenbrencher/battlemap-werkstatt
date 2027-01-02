@@ -21,7 +21,7 @@ const made = new Map<string, PropDef>();
 export const floorPart = (id: string) => `b-${id}`;
 function floorDef(id: TerrainId): PropDef {
   const [pw, ph] = floorPeriod(id);
-  return { id: floorPart(id), name: terrain(id).name, cat: isRegionTerrain(id) ? "Gelände" : "Böden", layer: "static", w: pw * SPAN, h: ph * SPAN, tall: 0, draw: (c) => tile(c, rawTile(id), pw, ph) };
+  return { id: floorPart(id), name: terrain(id).name, cat: isRegionTerrain(id) ? "Geländearten" : "Böden", layer: "static", w: pw * SPAN, h: ph * SPAN, tall: 0, draw: (c) => tile(c, rawTile(id), pw, ph) };
 }
 function tile(c: CanvasRenderingContext2D, t: CanvasImageSource & { width: number; height: number }, pw: number, ph: number) {
   const x = (-pw * SPAN) / 2, y = (-ph * SPAN) / 2; c.save(); c.beginPath(); c.rect(x, y, pw * SPAN, ph * SPAN); c.clip(); c.imageSmoothingQuality = "high";

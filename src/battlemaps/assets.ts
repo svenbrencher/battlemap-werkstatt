@@ -1,4 +1,5 @@
 import { levelDocs } from "./levels";
+import { catOf, LAYERS, modernCat, OLD_CATEGORIES } from "./taxonomy";
 import { CATEGORIES, dropOwn, REGION_CATEGORIES, setOwn, type Category } from "./props";
 import { forgetElement } from "./looks";
 import { dropFloor, FLOOR_CATEGORIES, isOwnFloor, setFloor } from "./textures";
@@ -19,9 +20,13 @@ export interface Asset {
 }
 
 export const assets = new Map<string, Asset>();
-const LAYER: Record<string, Item["layer"]> = { Lampen: "objects", Orte: "static", Landschaft: "static", Schrift: "static", Bauteile: "static", Natur: "static", Möbel: "objects", Gegenstände: "objects", Kreaturen: "creatures" };
+const LAYER: Record<string, Item["layer"]> = { ...LAYERS, Orte: "static", Landschaft: "static", Schrift: "static", Natur: "static" };
+/** Die Ablage am Element darf auch eine Unterablage sein. Gespeichert bleibt, was dort steht, gezeigt wird die heutige Einordnung. */
+export const placeOf = (a: Asset): { cat: Category; sub?: string } => { const c = catOf(a.cat); return c ? { cat: c, sub: a.cat } : { cat: isOwnFloor(a.id) ? a.cat : modernCat(a.cat, a.name) }; };
+export const catNow = (a: Asset) => { const p = placeOf(a); return p.sub ?? p.cat; };
+export const standard = (c: string) => CATEGORIES.includes(c) || REGION_CATEGORIES.includes(c) || !!catOf(c);
 
-export const layerFor = (a: Asset): Item["layer"] => a.layer ?? LAYER[a.cat] ?? "objects";
+export const layerFor = (a: Asset): Item["layer"] => a.layer ?? LAYER[placeOf(a).cat] ?? "objects";
 /** Kontur in einem dunklen Ton des Bodens selbst. */
 function edgeOf(c: HTMLCanvasElement): string {
   const s = document.createElement("canvas"); s.width = s.height = 1; const x = s.getContext("2d")!; x.imageSmoothingQuality = "high"; x.drawImage(c, 0, 0, 1, 1);
@@ -30,7 +35,7 @@ function edgeOf(c: HTMLCanvasElement): string {
 export const floorAssets = () => [...assets.values()].filter((a) => isOwnFloor(a.id));
 export const propAssets = () => [...assets.values()].filter((a) => !isOwnFloor(a.id));
 /** Selbst angelegte Ablagen. Sie bestehen, solange etwas darin liegt, und wandern so ohne Zutun durch den Geräte-Sync. */
-export const ownCats = (floors: boolean): string[] => { const std = floors ? FLOOR_CATEGORIES : [...CATEGORIES, ...REGION_CATEGORIES]; return [...new Set((floors ? floorAssets() : propAssets()).map((a) => a.cat))].filter((c) => !std.includes(c)).sort((a, b) => a.localeCompare(b, "de")); };
+export const ownCats = (floors: boolean): string[] => { const std = (c: string) => (floors ? FLOOR_CATEGORIES.includes(c) : standard(c) || OLD_CATEGORIES.includes(c)); return [...new Set((floors ? floorAssets() : propAssets()).map((a) => a.cat))].filter((c) => !std(c)).sort((a, b) => a.localeCompare(b, "de")); };
 export const cleanTag = (t: string) => t.trim().replace(/^#/, "").slice(0, 30);
 
 async function register(a: Asset) {
@@ -40,7 +45,7 @@ async function register(a: Asset) {
     const c = document.createElement("canvas"); c.width = img.naturalWidth || 512; c.height = img.naturalHeight || 512; c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
     setFloor({ id: a.id as `f-${string}`, name: a.name, cat: a.cat, img: c, cells: a.w, edge: edgeOf(c), edgeW: 0.035, rough: !a.straight, paint: (x) => x.drawImage(c, 0, 0, 512, 512) }); return;
   }
-  setOwn({ id: a.id, name: a.name, cat: a.cat, layer: layerFor(a), w: a.w, h: a.h, tall: Math.min(0.14, 0.05 + Math.min(a.w, a.h) * 0.03), draw: (c) => c.drawImage(img, -a.w / 2, -a.h / 2, a.w, a.h) });
+  setOwn({ id: a.id, name: a.name, ...placeOf(a), layer: layerFor(a), w: a.w, h: a.h, tall: Math.min(0.14, 0.05 + Math.min(a.w, a.h) * 0.03), draw: (c) => c.drawImage(img, -a.w / 2, -a.h / 2, a.w, a.h) });
 }
 const ready = async (list: Asset[]) => { const r = await Promise.allSettled(list.map(register)); return r.filter((x) => x.status === "fulfilled").length; };
 

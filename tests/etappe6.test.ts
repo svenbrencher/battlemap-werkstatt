@@ -41,7 +41,7 @@ describe("Lampen und Licht", () => {
     expect(settle(a, { ...a, items: [] }).lights!.map((l) => l.id)).toEqual(["frei"]);
   });
   it("jede Lampe leuchtet, ein Fass nicht", () => {
-    const lamps = PROPS.filter((p) => p.cat === "Lampen"); expect(lamps.length).toBeGreaterThan(12);
+    const lamps = PROPS.filter((p) => p.cat === "Beleuchtung"); expect(lamps.length).toBeGreaterThan(12);
     for (const p of [...lamps, prop("campfire")!, prop("mushrooms")!]) expect(autoGlow(p), p.name).toBeTruthy();
     expect(autoGlow(prop("barrel"))).toBeNull();
   });
@@ -77,11 +77,11 @@ describe("Eigene Elemente und Böden", () => {
 describe("Bibliothek", () => {
   const f = (o: Partial<Filter> = {}): Filter => ({ floors: false, region: false, view: "alle", query: "", tag: "", ...o });
   it("filtert nach Ablage und sucht überall", () => {
-    expect(find(f({ view: "cat:Lampen" })).every((e) => e.cat === "Lampen")).toBe(true);
-    expect(find(f({ view: "cat:Möbel", query: "kerze" })).map((e) => e.name)).toContain("Kerzenleuchter");
+    expect(find(f({ view: "cat:Beleuchtung" })).every((e) => e.cat === "Beleuchtung")).toBe(true);
+    expect(find(f({ view: "cat:Inneneinrichtung", query: "kerze" })).map((e) => e.name)).toContain("Kerzenleuchter");
     expect(find(f()).some((e) => e.cat === "Orte")).toBe(false); expect(find(f({ region: true })).some((e) => e.cat === "Orte")).toBe(true);
     expect(find(f({ floors: true, view: "cat:Gebaut" })).map((e) => e.id)).toEqual(["flagstone", "cobble", "planks"]); expect(tagsOf(f())).toEqual([]);
-    expect(views(f())[1].list.map((x) => x[1])).toContain("Lampen");
+    expect(views(f())[1].list.map((x) => x[1])).toContain("Beleuchtung");
   });
 });
 

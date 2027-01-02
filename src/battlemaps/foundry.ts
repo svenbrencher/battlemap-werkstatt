@@ -73,7 +73,19 @@ export function foundryTiles(tiles: TileSpec[], ppc: number) {
   }));
 }
 
-export function foundryScene(doc: MapDoc, ppc: number, imagePath: string, tiles: TileSpec[] = [], leaf?: (d: Door, len: number) => string | undefined) {
+/** Eine Figur: x, y ist die Mitte in Feldern, size die Kantenlänge in Feldern. actor: Kürzel, unter dem das Makro den Akteur kennt. */
+export interface TokenSpec { src: string; name: string; actor: string; x: number; y: number; size: number; rot: number; flip: boolean; side: -1 | 0 | 1; hidden: boolean }
+const LONG = 2 / Math.sqrt(3);
+/** Anders als bei Tiles meinen x und y beim Token die linke obere Ecke, und die Größe zählt in Feldern. Foundry kennt dort nur halbe Schritte. */
+export function foundryTokens(tokens: TokenSpec[], ppc: number, kind: GridKind, level = DEFAULT_LEVEL, elevation = 0) {
+  return tokens.map((t) => {
+    const n = Math.max(0.5, Math.round(t.size * 2) / 2), far = (n < 1 ? n : 0.75 * (n - 1) + 1) * LONG, w = kind === "hexQ" ? far : n, h = kind === "hexR" ? far : n;
+    return { _id: uid(), name: t.name, x: Math.round((t.x - w / 2) * ppc), y: Math.round((t.y - h / 2) * ppc), width: n, height: n, elevation, level, rotation: ((Math.round((t.rot * 180) / Math.PI) % 360) + 360) % 360, hidden: t.hidden, disposition: t.side,
+      actorId: `@@akteur:${t.actor}`, actorLink: false, texture: { src: t.src, scaleX: t.flip ? -1 : 1, scaleY: 1 } };
+  });
+}
+
+export function foundryScene(doc: MapDoc, ppc: number, imagePath: string, tiles: TileSpec[] = [], leaf?: (d: Door, len: number) => string | undefined, tokens: TokenSpec[] = []) {
   const { w, h } = worldSize(doc.grid);
   return {
     name: doc.name,
@@ -89,13 +101,14 @@ export function foundryScene(doc: MapDoc, ppc: number, imagePath: string, tiles:
     walls: foundryWalls(doc.walls, doc.doors, ppc, leaf && ((d, len) => (moves(d) ? leaf(d, len) : undefined))),
     lights: foundryLights(doc.lights ?? [], ppc),
     tiles: foundryTiles(tiles, ppc),
+    tokens: foundryTokens(tokens, ppc, doc.grid.kind),
     environment: { darknessLevel: doc.dark ?? 0 },
     flags: {},
     _stats: { coreVersion: CORE },
   };
 }
 
-export interface Floor { doc: MapDoc; name: string; src: string; tiles: TileSpec[] }
+export interface Floor { doc: MapDoc; name: string; src: string; tiles: TileSpec[]; tokens?: TokenSpec[] }
 /**
  * Alle Geschosse übereinander in einer Szene, von unten nach oben. Jedes ist eine Ebene mit eigenem Bild, eigenen Wänden, Lichtern und Tiles.
  * Die Ebenen sehen einander nicht, weil jedes Bild die ganze Fläche deckt. ground: Lage des Ausgangsgeschosses.
@@ -103,11 +116,12 @@ export interface Floor { doc: MapDoc; name: string; src: string; tiles: TileSpec
  */
 export function foundryStack(floors: Floor[], ground: number, links: Stair[], name: string, ppc: number, leaf?: (doc: MapDoc, d: Door, len: number) => string | undefined) {
   const first = floors[0].doc, { w, h } = worldSize(first.grid), dark = Math.min(...floors.map((f) => f.doc.dark ?? 0));
-  const ids = floors.map((_, k) => (k === ground ? DEFAULT_LEVEL : uid())), base = (k: number) => (k - ground) * STOREY, walls: FoundryWall[] = [], lights: object[] = [], tiles: object[] = [];
+  const ids = floors.map((_, k) => (k === ground ? DEFAULT_LEVEL : uid())), base = (k: number) => (k - ground) * STOREY, walls: FoundryWall[] = [], lights: object[] = [], tiles: object[] = [], tokens: object[] = [];
   floors.forEach((f, k) => {
     const on = { levels: [ids[k]] }, up = { ...on, elevation: base(k) };
     walls.push(...foundryWalls(f.doc.walls, f.doc.doors, ppc, leaf && ((d, len) => (moves(d) ? leaf(f.doc, d, len) : undefined))).map((x) => ({ ...x, ...on })));
     lights.push(...foundryLights(f.doc.lights ?? [], ppc).map((x) => ({ ...x, ...up }))); tiles.push(...foundryTiles(f.tiles, ppc).map((x) => ({ ...x, ...up })));
+    tokens.push(...foundryTokens(f.tokens ?? [], ppc, first.grid.kind, ids[k], base(k)));
   });
   const region = (label: string, color: string, levels: string[], low: number, high: number, topInclusive: boolean, shapes: Pt[][], type: string, system: object) => ({
     _id: uid(), name: label, color, levels, elevation: { bottom: low, top: high, topInclusive }, shapes: shapes.map((p) => ({ type: "polygon", points: p.flatMap(([x, y]) => [Math.round(x * ppc), Math.round(y * ppc)]) })),
@@ -120,7 +134,7 @@ export function foundryStack(floors: Floor[], ground: number, links: Stair[], na
   // Die Szene kennt nur eine Dunkelheit. Dunklere Geschosse bekommen ihre eigene über eine Region.
   floors.forEach((f, k) => { const own = f.doc.dark ?? 0; if (own > dark + 0.005) regions.push(region(`${tr("Dunkelheit")}: ${f.name}`, "#3d3a5c", [ids[k]], base(k), base(k + 1), false, [[[0, 0], [w, 0], [w, h], [0, h]]], "adjustDarknessLevel", { mode: 0, modifier: Math.round(own * 100) / 100 })); });
   return { ...foundryScene({ ...first, name, walls: [], doors: [], lights: [], dark }, ppc, ""),
-    levels: floors.map((f, k) => ({ _id: ids[k], name: f.name, sort: k, elevation: { bottom: base(k), top: base(k + 1) }, background: { src: f.src, color: "#1b2328" }, visibility: { levels: [] as string[] } })), walls, lights, tiles, regions };
+    levels: floors.map((f, k) => ({ _id: ids[k], name: f.name, sort: k, elevation: { bottom: base(k), top: base(k + 1) }, background: { src: f.src, color: "#1b2328" }, visibility: { levels: [] as string[] } })), walls, lights, tiles, tokens, regions };
 }
 
 /** Kürzt eine Strecke auf das Rechteck von 0,0 bis w,h. */
@@ -129,10 +143,10 @@ function clip([x0, y0, x1, y1]: FoundryWall["c"], w: number, h: number): Foundry
   for (const [p, q] of [[-dx, x0], [dx, w - x0], [-dy, y0], [dy, h - y0]]) { if (!p) { if (q < 0) return null; continue; } const t = q / p; if (p < 0) a = Math.max(a, t); else b = Math.min(b, t); }
   return a < b ? [Math.round(x0 + a * dx), Math.round(y0 + a * dy), Math.round(x0 + b * dx), Math.round(y0 + b * dy)] : null;
 }
-export interface Board { doc: MapDoc; x: number; y: number; tiles: TileSpec[] }
+export interface Board { doc: MapDoc; x: number; y: number; tiles: TileSpec[]; tokens?: TokenSpec[] }
 /** Mehrere Geschosse nebeneinander in einer Szene. Eine Wand um jedes verhindert, dass Figuren oder Licht hinüberreichen. */
 export function foundryBoards(boards: Board[], size: { w: number; h: number }, name: string, dark: number, ppc: number, imagePath: string, leaf?: (doc: MapDoc, d: Door, len: number) => string | undefined) {
-  const first = boards[0].doc, seen = new Set<string>(), { w, h } = worldSize(first.grid), W = Math.round(w * ppc), H = Math.round(h * ppc), walls: FoundryWall[] = [], lights: Light[] = [], tiles: TileSpec[] = [];
+  const first = boards[0].doc, seen = new Set<string>(), { w, h } = worldSize(first.grid), W = Math.round(w * ppc), H = Math.round(h * ppc), walls: FoundryWall[] = [], lights: Light[] = [], tiles: TileSpec[] = [], tokens: TokenSpec[] = [];
   const inside = (o: { x: number; y: number }) => o.x >= 0 && o.y >= 0 && o.x <= w && o.y <= h;
   for (const b of boards) {
     const ox = Math.round(b.x * ppc), oy = Math.round(b.y * ppc), at = ([x0, y0, x1, y1]: FoundryWall["c"]): FoundryWall["c"] => [x0 + ox, y0 + oy, x1 + ox, y1 + oy];
@@ -140,8 +154,8 @@ export function foundryBoards(boards: Board[], size: { w: number; h: number }, n
       const c = q.door ? (inside({ x: (q.c[0] + q.c[2]) / 2 / ppc, y: (q.c[1] + q.c[3]) / 2 / ppc }) ? q.c : null) : clip(q.c, W, H); if (c && (c[0] !== c[2] || c[1] !== c[3])) walls.push({ ...q, c: at(c) });
     }
     for (const c of [[0, 0, W, 0], [W, 0, W, H], [0, H, W, H], [0, 0, 0, H]] as FoundryWall["c"][]) { const e = at(c), k = e.join(); if (!seen.has(k)) { seen.add(k); walls.push({ _id: uid(), c: e, light: 20, move: 20, sight: 20, sound: 20, dir: 0, door: 0, ds: 0, levels: [] }); } }
-    lights.push(...(b.doc.lights ?? []).filter(inside).map((l) => ({ ...l, x: l.x + b.x, y: l.y + b.y }))); tiles.push(...b.tiles.filter(inside).map((t) => ({ ...t, x: t.x + b.x, y: t.y + b.y })));
+    lights.push(...(b.doc.lights ?? []).filter(inside).map((l) => ({ ...l, x: l.x + b.x, y: l.y + b.y }))); tiles.push(...b.tiles.filter(inside).map((t) => ({ ...t, x: t.x + b.x, y: t.y + b.y }))); tokens.push(...(b.tokens ?? []).filter(inside).map((t) => ({ ...t, x: t.x + b.x, y: t.y + b.y })));
   }
   const empty: MapDoc = { ...first, name, walls: [], doors: [], lights: [], dark };
-  return { ...foundryScene(empty, ppc, imagePath, tiles), width: Math.round(size.w * ppc), height: Math.round(size.h * ppc), walls, lights: foundryLights(lights, ppc) };
+  return { ...foundryScene(empty, ppc, imagePath, tiles, undefined, tokens), width: Math.round(size.w * ppc), height: Math.round(size.h * ppc), walls, lights: foundryLights(lights, ppc) };
 }

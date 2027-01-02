@@ -1,7 +1,7 @@
 import { cellPoly, gridPath, worldSize } from "./grid";
 import { noise } from "./noise";
 import { grab, release } from "./pool";
-import { longShadow, paintSkin, prop, sprite } from "./props";
+import { longShadow, paintSkin, prop, sprite, type PropDef } from "./props";
 import { applySun, castOf, smear, type Cast } from "./sun";
 import { drawWays } from "./ways";
 import { drawScaleBar, drawText, isText, itemSize, REACH, regionPath, renderRegion } from "./region";
@@ -443,6 +443,12 @@ export function renderProp(id: string, ppc: number, look: Mood = {}, pose: Pick<
   if (l) { c.globalAlpha = 0.34 * cast.a; c.drawImage(l.img, 0, 0, W, H); }
   else if (s.shadow) { const r = (0.06 * W) / s.w; c.globalAlpha = 0.07; for (let i = 0; i < 8; i++) c.drawImage(s.shadow, Math.cos(i * 0.785) * r, Math.sin(i * 0.785) * r); }
   return { cv, w, h };
+}
+
+/** Figur als Token: bis an den Rand, ohne Schatten. px ist die längere Seite. */
+export function renderToken(d: PropDef, px: number): HTMLCanvasElement {
+  const cv = document.createElement("canvas"), n = Math.max(d.w, d.h), k = px / n, c = cv.getContext("2d")!; cv.width = cv.height = px;
+  c.imageSmoothingQuality = "high"; c.setTransform(k, 0, 0, k, px / 2, px / 2); if (!paintSkin(d.id, c)) d.draw(c); return cv;
 }
 
 /** Ganze Karte in ein Bild. Der Untergrund entsteht kachelweise, das schont den Speicher auf dem iPhone. */
